@@ -40,14 +40,14 @@ module mod_ocn_coare
     !
     subroutine coare3_drv()
       implicit none
-      real(rkx) :: ts, qs, us, uv995, t995, q995, z995, ta
+      real(rkx) :: ts, qs, es, ws, us, uv995, t995, q995, z995, ta
       real(rkx) :: zu, zt, zq, zi, du, dt, dq, ut, dter, dqer
       real(rkx) :: ug, zogs, u10, cdhg, zo10, zot10
       real(rkx) :: usr, qsr, tsr, zetu, l10, wetc, zet
       real(rkx) :: cd10, ch10, ct10, cc, cd, ct, ribcu
       real(rkx) :: rr, rt, rq, zo, zot, zoq, dels, bigc, Al
       real(rkx) :: l, Bf, tkt, qout, qcol, alq, xlamx
-      real(rkx) :: le, visa, rhoa, Rns, Rnl
+      real(rkx) :: le, visa, Rns, Rnl
       real(rkx) :: hsb, hlb, tau, uv10, facttq
       real(rkx) :: charnock
       integer(ik4) :: i, k, niter
@@ -79,7 +79,7 @@ module mod_ocn_coare
         ts = tgrd(i) - tzero
         ! comes from coupled model
         us = 0.0_rkx ! current speed
-        uv995 = sqrt(usw(i)**2+vsw(i)**2)
+        uv995 = max(sqrt(usw(i)**2+vsw(i)**2),0.5_rkx)
         t995 = tatm(i)-tzero
         q995 = qv(i)/(1.0_rkx+qv(i))
         z995 = ht(i)
@@ -98,14 +98,11 @@ module mod_ocn_coare
         ! latent heat of vaporization (J/kg) at sea surface
         le = wlh(tgrd(i))
 
-        ! moist air density (kg/m3)
-        rhoa = sfps(i)/(rgas*ta*(d_one+ep1*q995))
-
         ! kinematic viscosity of dry air (m2/s), Andreas (1989)
         visa = 1.326e-5_rkx*(d_one+6.542e-3_rkx*t995+8.301e-6_rkx*t995*t995- &
                4.84e-9_rkx*t995*t995*t995)
 
-        bigc = 16.0*egrav*cpw*(rhow*visw)**3/(tcw*tcw*rhoa*rhoa)
+        bigc = 16.0*egrav*cpw*(rhow*visw)**3/(tcw*tcw*rhox(i)*rhox(i))
 
         ! water thermal expansion coefft
         if (ts > -2.0_rkx) then
@@ -120,7 +117,8 @@ module mod_ocn_coare
         else if (uv995 > 18_rkx) then
           charnock = 0.018_rkx
         else
-          charnock = 0.011_rkx + (0.018_rkx - 0.011_rkx)*(uv995 - 10_rkx)/(18_rkx - 10_rkx)
+          charnock = 0.011_rkx + &
+            (0.018_rkx - 0.011_rkx)*(uv995 - 10_rkx)/(18_rkx - 10_rkx)
         end if
         !
         !-----------------------------------------------------
@@ -134,7 +132,10 @@ module mod_ocn_coare
         ! Begin bulk loop - first guess
         !--------------------------------
         !
-        qs = pfqsat(tgrd(i),sfps(i))*0.98_rkx
+        ! the saturation vapor pressure for salty water is on average 2% lower
+        es = pfesat(tgrd(i),sfps(i))*0.98_rkx
+        ws = ep2*(es/(sfps(i)-es))
+        qs = ws/(d_one+ws)
         wetc = pfqsdt(tgrd(i),sfps(i))
 
         ! Deltas
@@ -295,8 +296,8 @@ module mod_ocn_coare
           ut = sqrt(du*du+ug*ug)
 
           ! background sensible and latent heat flux
-          hsb = -rhoa*cpd*usr*tsr
-          hlb = -rhoa*Le*usr*qsr
+          hsb = -rhox(i)*cpd*usr*tsr
+          hlb = -rhox(i)*Le*usr*qsr
 
           ! total cooling at the interface
           qout = Rnl+hsb+hlb
@@ -313,7 +314,7 @@ module mod_ocn_coare
             else
               xlamx = 6.0_rkx/(1.0_rkx+(bigc*alq/usr**4)**0.75_rkx)**0.333_rkx
               ! sub. thk, Eq. 11
-              tkt = xlamx*visw/(sqrt(rhoa/rhow)*usr)
+              tkt = xlamx*visw/(sqrt(rhox(i)/rhow)*usr)
               ! cool skin, Eq. 12
               dter = qcol*tkt/tcw
             end if
@@ -353,7 +354,7 @@ module mod_ocn_coare
         drag(i) = usr**2*rhox(i)/uv995
 
         ! wind stress components
-        tau = rhoa*usr*usr*du/ut
+        tau = rhox(i)*usr*usr*du/ut
         taux(i) = tau*(usw(i)/uv995)
         tauy(i) = tau*(vsw(i)/uv995)
 
@@ -368,7 +369,7 @@ module mod_ocn_coare
 
       contains
 
-#include <pfqsat.inc>
+#include <pfesat.inc>
 #include <pfqsdt.inc>
 #include <wlh.inc>
 #include <cpmf.inc>

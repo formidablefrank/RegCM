@@ -48,7 +48,6 @@ module mod_regcm_interface
 #ifdef OASIS
   use mod_oasis_interface
 #endif
-  use mpi
   implicit none
 
   private
@@ -68,18 +67,21 @@ module mod_regcm_interface
   contains
 
   subroutine RCM_initialize(mpiCommunicator)
+    use mpi_f08
     implicit none
-    integer, intent(in), optional :: mpiCommunicator
+    integer(ik4), intent(in), optional :: mpiCommunicator
     real(rkx), allocatable, dimension(:,:) :: rcemip_noise
     integer(ik4) :: ierr, k
     real(rkx) :: rnl
     real(rk8) :: t_io0
     real(rk8) :: io_max
+    type(mpi_comm) :: fcom
     !
     ! MPI Initialization
     !
     if (present(mpiCommunicator)) then
-      call mpi_comm_dup(mpiCommunicator, mycomm, ierr)
+      fcom%mpi_val = mpiCommunicator
+      call mpi_comm_dup(fcom, mycomm, ierr)
       if ( ierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'Cannot get communicator!')
       end if
@@ -131,9 +133,14 @@ module mod_regcm_interface
         write ( 6, * ) 'ERROR : ', ierr
         stop
       end if
+    else
+      call init_random_number_generator( )
     end if
 
     call broadcast_params
+#ifdef OPENACC
+    call init_gpu_random_number_generator( )
+#endif
 
     call memory_init
 
@@ -188,6 +195,7 @@ module mod_regcm_interface
     ! Setup the output files
     !
     call init_output_streams(do_parallel_netcdf_out)
+    call init_output
     !
     ! Setup valid BC's
     !
@@ -217,7 +225,7 @@ module mod_regcm_interface
       call output
     else
       call output
-      call bdyval
+      if ( idynamic /= 3 ) call bdyval
     end if
     !
     ! Reduce the I/O-only timers to the slowest rank's time (mycomm, so this
@@ -334,7 +342,7 @@ module mod_regcm_interface
         ! fill up the boundary values for xxb and xxa variables:
         !
         if ( irceideal /= 1 ) then
-          call bdyval
+          if ( idynamic /= 3 ) call bdyval
         end if
       end if
       !

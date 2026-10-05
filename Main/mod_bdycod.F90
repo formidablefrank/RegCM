@@ -27,6 +27,7 @@ module mod_bdycod
   use mod_runparams
   use mod_regcm_types
   use mod_mppparam
+  use mod_mpmessage
   use mod_memutil
   use mod_atm_interface
   use mod_pbl_interface, only : tkemin
@@ -50,8 +51,10 @@ module mod_bdycod
 #ifdef ASYNC_NETCDF
   public :: bdyin_prefetch
 #endif
-  public :: sponge, nudge, setup_bdycon, raydamp
+  public :: sponge, nudge, morelax, setup_bdycon, raydamp
+  public :: mospectral_nudge, motopnudge
   public :: is_present_qc, is_present_qi
+  public :: setup_bdymask, setup_bdywt
 
   !
   ! West U External  = WUE
@@ -64,9 +67,6 @@ module mod_bdycod
   public :: wve, wvi, eve, evi
   public :: sue, sui, nue, nui
   public :: sve, svi, nve, nvi
-  ! fnudge : are the coefficients for the newtonian term.
-  ! gnydge : are the coefficients for the diffusion term.
-  public :: fnudge, gnudge
   !
   real(rkx), pointer, contiguous, dimension(:,:) :: sue => null( )
   real(rkx), pointer, contiguous, dimension(:,:) :: sui => null( )
@@ -85,6 +85,7 @@ module mod_bdycod
   real(rkx), pointer, contiguous, dimension(:,:) :: eve => null( )
   real(rkx), pointer, contiguous, dimension(:,:) :: evi => null( )
   real(rkx), pointer, contiguous, dimension(:,:) :: psdot => null( )
+
   real(rkx), pointer, contiguous, dimension(:) :: fcx => null( )
   real(rkx), pointer, contiguous, dimension(:) :: gcx => null( )
   real(rkx), pointer, contiguous, dimension(:) :: fcd => null( )
@@ -97,22 +98,33 @@ module mod_bdycod
   real(rkx), pointer, contiguous, dimension(:) :: wgtx => null( )
   real(rkx), pointer, contiguous, dimension(:,:,:) :: fg1 => null( )
   real(rkx), pointer, contiguous, dimension(:,:,:) :: fg2 => null( )
-  real(rkx) :: fnudge, gnudge, rdtbdy
-  !real(rk8) :: jday
+
+  real(rkx), pointer, contiguous, dimension(:) :: cnudge => null( )
+  real(rkx), pointer, contiguous, dimension(:) :: tnudge => null( )
+
+  integer(ik4) :: km, lm
+  real(rkx) :: cn0
+  real(rkx), pointer, contiguous, dimension(:,:) :: zn1 => null( )
+  real(rkx), pointer, dimension(:,:), contiguous :: bvx, bvy
+  real(rkx), pointer, dimension(:,:), contiguous :: sxg, syg
+  real(rkx), pointer, dimension(:,:), contiguous :: sx, sy
+
+  real(rkx) :: fnudge, gnudge, rtb
   integer(ik4) :: som_month
+
 #ifdef ASYNC_NETCDF
   integer(ik4), save :: bdyin_prefetch_steps = 1
   logical, save :: bdyin_prefetch_steps_initialized = .false.
 #endif
 
-  real(rkx), parameter, dimension(10) :: qxbval = &
-    [ 1.0e-8_rkx, 0.0_rkx, 0.0_rkx,       &  ! qv, qc, qi
-      0.0_rkx, 0.0_rkx, 0.0_rkx, 0.0_rkx, &  ! qr, qs, qg, qh,
-      1.0e8_rkx, 10.0_rkx, 0.01_rkx ]        ! ncc, nc, nr
+  integer(ik4) :: nztop
+  real(rkx), parameter :: zztop = 18000.0_rkx
+  real(rkx), pointer, dimension(:), contiguous :: gmeanz
 
-  interface timeint
-    module procedure timeint2, timeint3
-  end interface timeint
+  interface morelax
+    module procedure morelax_external
+    module procedure morelax_fraction
+  end interface morelax
 
   interface nudge
     module procedure nudge4d
@@ -120,11 +132,6 @@ module mod_bdycod
     module procedure nudge3d
     module procedure nudge2d
     module procedure nudgeuv
-    module procedure monudge4d
-    module procedure monudge4d3d
-    module procedure monudge3d
-    module procedure monudge2d
-    module procedure monudgeuv
   end interface nudge
 
   interface sponge
@@ -132,10 +139,6 @@ module mod_bdycod
     module procedure sponge3d
     module procedure sponge2d
     module procedure spongeuv
-    module procedure mosponge4d
-    module procedure mosponge3d
-    module procedure mosponge2d
-    module procedure mospongeuv
   end interface sponge
 
   interface raydamp
@@ -144,7 +147,6 @@ module mod_bdycod
     module procedure raydampuv
     module procedure raydampqv
     module procedure raydampuv_c
-    module procedure moraydamp
   end interface raydamp
 
   logical, parameter :: bdyflow = .true.
@@ -162,10 +164,7 @@ module mod_bdycod
 #ifndef RCEMIP
     real(rkx), allocatable, dimension(:) :: g, p, t, u, v, r
     real(rkx), allocatable, dimension(:) :: pi, ui, vi
-    integer(ik4) :: i, nlev
-    integer(ik4) :: nseed
-    integer(ik8) :: sclock
-    integer(ik4), allocatable, dimension(:) :: seed
+    integer(ik4) :: nlev
     real(rkx) :: ht
     real(rkx), dimension(jce1ga:jce2ga,ice1ga:ice2ga) :: noise
 
@@ -173,10 +172,6 @@ module mod_bdycod
     namelist /surface/ ps, ts
     namelist /profile/ g, p, t, u, v, r
 
-    call random_seed(size=nseed)
-    call system_clock(sclock)
-    seed = myid + int(sclock) + 37*[(i-1,i=1,nseed)]
-    call random_seed(put = seed)
     call random_number(noise)
 
     open(newunit=iunit, file='profile.in', status='old', &
@@ -230,20 +225,22 @@ module mod_bdycod
     if ( idynamic == 1 ) then
       xpsb%b0 = ps * 0.1_rkx
       ht = 0.0
-      ! vertical interpolation for xub%b0,xvb%b0,xtb%b0,xqb%b0
+      ! vertical interpolation for dub%b0,dvb%b0,xtb%b0,xqb%b0
       pi = sigma*(ps-ptop*10.0_rkx) + (ptop*10.0_rkx)
       call intz1(ui,u,pi,p,ht,kz,nlev,0.6_rkx,0.2_rkx,0.2_rkx)
       call intz1(vi,v,pi,p,ht,kz,nlev,0.6_rkx,0.2_rkx,0.2_rkx)
       call intz1(ti,t,pi,p,ht,kz,nlev,0.6_rkx,0.85_rkx,0.5_rkx)
       call intz1(qi,r,pi,p,ht,kz,nlev,0.7_rkx,0.7_rkx,0.4_rkx)
       do k = 1, kz
-        xub%b0(:,:,k) = ui(k)
-        xvb%b0(:,:,k) = vi(k)
+        !$acc kernels
+        dub%b0(:,:,k) = ui(k)
+        dvb%b0(:,:,k) = vi(k)
         xtb%b0(:,:,k) = ti(k)
         xqb%b0(:,:,k) = qi(k)
+        !$acc end kernels
       end do
     else if ( idynamic == 2 ) then
-      ! vertical interpolation for xub%b0,xvb%b0,xtb%b0,xqb%b0
+      ! vertical interpolation for dub%b0,dvb%b0,xtb%b0,xqb%b0
       xpsb%b0 = ps * 0.1_rkx
       ht = 0.0
       zi = atm0%z(jci1,ici1,1:kz)
@@ -252,15 +249,17 @@ module mod_bdycod
       call intz1(ti,t,zi,g,ht,kz,nlev,0.6_rkx,0.85_rkx,0.5_rkx)
       call intz1(qi,r,zi,g,ht,kz,nlev,0.7_rkx,0.7_rkx,0.4_rkx)
       do k = 1, kz
-        xub%b0(:,:,k) = ui(k)
-        xvb%b0(:,:,k) = vi(k)
+        !$acc kernels
+        dub%b0(:,:,k) = ui(k)
+        dvb%b0(:,:,k) = vi(k)
         xtb%b0(:,:,k) = ti(k)
         xqb%b0(:,:,k) = qi(k)
+        !$acc end kernels
       end do
       xppb%b0 = 0.0_rkx
       xwwb%b0 = 0.0_rkx
     else if ( idynamic == 3 ) then
-      ! vertical interpolation for xub%b0,xvb%b0,xtb%b0,xqb%b0
+      ! vertical interpolation for dub%b0,dvb%b0,xtb%b0,xqb%b0
       xpsb%b0 = ps * 100.0_rkx
       ht = 0.0
       zi = mo_atm%zeta(jci1,ici1,1:kz)
@@ -269,21 +268,19 @@ module mod_bdycod
       call intz1(ti,t,zi,g,ht,kz,nlev,0.6_rkx,0.85_rkx,0.5_rkx)
       call intz1(qi,r,zi,g,ht,kz,nlev,0.7_rkx,0.7_rkx,0.4_rkx)
       do k = 1, kz
-        xub%b0(:,:,k) = ui(k)
-        xvb%b0(:,:,k) = vi(k)
+        !$acc kernels
+        dub%b0(:,:,k) = ui(k)
+        dvb%b0(:,:,k) = vi(k)
         xtb%b0(:,:,k) = ti(k)
         xqb%b0(:,:,k) = qi(k)
+        !$acc end kernels
       end do
       call paicompute(xpsb%b0,mo_atm%zeta,xtb%b0,xqb%b0,xpaib%b0)
-      !$acc kernels
-      xthb%b0(:,:,:) = (xtb%b0(:,:,:)*(d_one+ep1*xqb%b0(:,:,:)))/xpaib%b0(:,:,:)
-      !$acc end kernels
     else
       call fatal(__FILE__,__LINE__, &
         'Should never get here....')
     end if
 
-    deallocate(seed)
     deallocate(g,p,t,u,v,r)
     deallocate(zi,pi,ti,ui,vi,qi)
 #else
@@ -360,24 +357,29 @@ module mod_bdycod
     xtsb%b0 = ts
     qi = qi/(1.0_rkx-qi)
     do k = 1, kz
-      xub%b0(:,:,k) = 0.0_rkx
-      xvb%b0(:,:,k) = 0.0_rkx
+      !$acc kernels
+      dub%b0(:,:,k) = 0.0_rkx
+      dvb%b0(:,:,k) = 0.0_rkx
       xtb%b0(:,:,k) = ti(k)
       xqb%b0(:,:,k) = qi(k)
+      !$acc end kernels
     end do
 
     if ( idynamic == 1 ) then
-      xpsb%b0 = ps * 0.001_rkx
-    else if ( idynamic == 2 ) then
-      xpsb%b0 = ps * 0.001_rkx
-      xppb%b0 = 0.0_rkx
-      xwwb%b0 = 0.0_rkx
-    else if ( idynamic == 3 ) then
-      xpsb%b0 = ps
-      call paicompute(xpsb%b0,mo_atm%zeta,xtb%b0,xqb%b0,xpaib%b0)
       !$acc kernels
-      xthb%b0(:,:,:) = (xtb%b0(:,:,:)*(d_one+ep1*xqb%b0(:,:,:)))/xpaib%b0(:,:,:)
+      xpsb%b0(:,:) = ps * 0.001_rkx
       !$acc end kernels
+    else if ( idynamic == 2 ) then
+      !$acc kernels
+      xpsb%b0(:,:) = ps * 0.001_rkx
+      xppb%b0(:,:,:) = 0.0_rkx
+      xwwb%b0(:,:,:) = 0.0_rkx
+      !$acc end kernels
+    else if ( idynamic == 3 ) then
+      !$acc kernels
+      xpsb%b0(:,:) = ps
+      !$acc end kernels
+      call paicompute(xpsb%b0,mo_atm%zeta,xtb%b0,xqb%b0,xpaib%b0)
     else
       call fatal(__FILE__,__LINE__, &
         'Should never get here....')
@@ -406,23 +408,35 @@ module mod_bdycod
 
   subroutine allocate_mod_bdycon
     implicit none
-    if ( iboudy == 1 .or. idynamic == 2 ) then
-      call getmem(fcx,2,nspgx-1,'bdycon:fcx')
-      call getmem(gcx,2,nspgx-1,'bdycon:gcx')
-      call getmem(fcd,2,nspgd-1,'bdycon:fcd')
-      call getmem(gcd,2,nspgd-1,'bdycon:gcd')
-    end if
-    if ( iboudy == 4 ) then
-      call getmem(wgtd,2,nspgd-1,'bdycon:wgtd')
-      call getmem(wgtx,2,nspgx-1,'bdycon:wgtx')
-    end if
-    if ( iboudy >= 5 ) then
-      call getmem(hefc,2,nspgx-1,1,kz,'bdycon:hefc')
-      call getmem(hegc,2,nspgx-1,1,kz,'bdycon:hegc')
-      call getmem(hefd,2,nspgd-1,1,kz,'bdycon:hefd')
-      call getmem(hegd,2,nspgd-1,1,kz,'bdycon:hegd')
-    end if
-    if ( idynamic /= 3 ) then
+    if ( idynamic == 3 ) then
+      call getmem(hefc,1,nspgx,1,kz,'bdycon:hefc')
+      if ( mo_spectral_nudge ) then
+        call getmem(zn1,jde1,jde2,ide1,ide2,'bdycon:zn1')
+        call getmem(cnudge,1,kz,'bdycon:cnudge')
+      end if
+      if ( mo_top_nudge ) then
+        call getmem(tnudge,1,kz,'bdycon:tnudge')
+      end if
+      if ( mo_top_nudge .or. mo_spectral_nudge ) then
+        call getmem(gmeanz,1,kz,'bdycon:gmeanz')
+      end if
+    else
+      if ( iboudy == 1 .or. idynamic == 2 ) then
+        call getmem(fcx,2,nspgx-1,'bdycon:fcx')
+        call getmem(gcx,2,nspgx-1,'bdycon:gcx')
+        call getmem(fcd,2,nspgd-1,'bdycon:fcd')
+        call getmem(gcd,2,nspgd-1,'bdycon:gcd')
+      end if
+      if ( iboudy == 4 ) then
+        call getmem(wgtd,2,nspgd-1,'bdycon:wgtd')
+        call getmem(wgtx,2,nspgx-1,'bdycon:wgtx')
+      end if
+      if ( iboudy >= 5 ) then
+        call getmem(hefc,2,nspgx-1,1,kz,'bdycon:hefc')
+        call getmem(hegc,2,nspgx-1,1,kz,'bdycon:hegc')
+        call getmem(hefd,2,nspgd-1,1,kz,'bdycon:hefd')
+        call getmem(hegd,2,nspgd-1,1,kz,'bdycon:hegd')
+      end if
       if ( ma%has_bdytop ) then
         call getmem(nue,jde1ga,jde2ga,1,kz,'bdycon:nue')
         call getmem(nui,jde1ga,jde2ga,1,kz,'bdycon:nui')
@@ -448,17 +462,19 @@ module mod_bdycod
         call getmem(wvi,ide1ga,ide2ga,1,kz,'bdycon:wvi')
       end if
       call getmem(psdot,jde1,jde2,ide1,ide2,'bdycon:psdot')
+      call getmem(fg1,jde1ga,jde2ga,ide1ga,ide2ga,1,kzp1,'bdycon:fg1')
+      call getmem(fg2,jde1ga,jde2ga,ide1ga,ide2ga,1,kz,'bdycon:fg2')
     end if
-    call getmem(fg1,jde1ga,jde2ga,ide1ga,ide2ga,1,kzp1,'bdycon:fg1')
-    call getmem(fg2,jde1ga,jde2ga,ide1ga,ide2ga,1,kz,'bdycon:fg2')
-
   end subroutine allocate_mod_bdycon
 
   subroutine setup_bdycon
     implicit none
     real(rkx), dimension(kz) :: anudge
-    real(rkx) :: xfun, nb2
-    integer(ik4) :: n, k
+    real(rkx) :: xfun, nb2, cflmin, cflmax
+    real(rk8) :: meanz, np, mpmeanz
+    integer(ik4) :: i, j, k, n
+    ! Using Supposedly maximum velocity
+    real(rkx), parameter, dimension(2) :: speedlimit = [ 300.0_rkx, 10.0_rkx ]
 #ifdef DEBUG
     character(len=dbgslen) :: subroutine_name = 'setup_bdycon'
     integer(ik4), save :: idindx = 0
@@ -476,89 +492,146 @@ module mod_bdycod
     ! Article in Monthly Weather Review · October 1993
     ! DOI: 10.1175/1520-0493(1993)121<2814:DOASGR>2.0.CO;2
     !
-    rdtbdy = d_one / dtbdys
-    if ( iboudy == 1 .or. iboudy >= 5 ) then
-      if ( bdy_nm > d_zero ) then
-        fnudge = bdy_nm
+
+    rtb = d_one/dtbdys
+
+    if ( idynamic == 3 ) then
+      if ( mo_top_nudge .or. mo_spectral_nudge ) then
+        np = real(njcross*nicross,rk8)
+        nztop = 0
+        do k = 1, kz
+          meanz = 0.0_rkx
+          do concurrent ( j = jce1:jce2, i = ice1:ice2 )
+            meanz = meanz + real(mo_atm%zeta(j,i,k),rk8)/np
+          end do
+          call sumall(meanz,mpmeanz)
+          gmeanz(k) = real(mpmeanz,rkx)
+          if ( gmeanz(k) > zztop ) then
+            nztop = nztop + 1
+          end if
+        end do
+      end if
+      do k = 1, kz
+        hefc(1,k) = 1.0_rkx      ! External solution updated in bdyval
+        hefc(nspgx,k) = 0.0_rkx  ! Internal solution computed
+      end do
+      if ( bdy_use_lehmann ) then
+        cflmax = min(0.999_rkx, &
+            (speedlimit(1) * (dtsec/real(mo_nadv,rkx)))/(2.0_rkx*dx))
+        cflmin = max(0.001_rkx, &
+            (speedlimit(2) * (dtsec/real(mo_nadv,rkx)))/(2.0_rkx*dx))
+        if ( myid == 0 ) then
+          write(stdout, '(a,2f12.4)') ' Lehman optimal boundary'
+          write(stdout, '(a,2f12.4)') ' Computed cfl range: ', cflmin, cflmax
+        end if
+        do k = 1, kz
+          call relax_coefficients(nspgx-2,cflmin,cflmax,hefc(2:nspgx-1,k))
+        end do
       else
-        if ( idynamic == 3 ) then
-          fnudge = 0.3_rkx/dt2
+        call exponential_nudging(anudge)
+        do k = 1, kz
+          do n = 2, nspgx-1
+            hefc(n,k) = exp(-real(n-1,rkx)/anudge(k))
+          end do
+        end do
+      end if
+      if ( myid == 0 ) then
+        call vprntv(hefc(:,1),nspgx,'Top boundary coefficients ')
+        call vprntv(hefc(:,kz),nspgx,'Bottom boundary coefficients ')
+      end if
+      if ( mo_spectral_nudge ) then
+        call lowpass_init( )
+      end if
+      if ( mo_top_nudge ) then
+        do k = 1, kz
+          if ( k <= nztop ) then
+            tnudge(k) = sin(d_half*mathpi*(gmeanz(k)-zztop)/(mo_h-zztop))**2
+          else
+            tnudge(k) = 0.0_rkx
+          end if
+        end do
+        if ( myid == 0 ) then
+          write(stdout, '(a,i3,a,f6.2,a)') ' Top damping on ',nztop, &
+            ' layers above ', zztop/1000, ' km from ground level.'
+          call vprntv(tnudge,nztop,'Damping coefficients : ')
+        end if
+      end if
+    else
+      if ( iboudy == 1 .or. iboudy == 5 .or. iboudy == 6 ) then
+        if ( bdy_nm > d_zero ) then
+          fnudge = bdy_nm
         else
           fnudge = 0.1_rkx/dt2
         end if
-      end if
-      if ( bdy_dm > d_zero ) then
-        gnudge = bdy_dm
-      else
-        ! The dxsq is simplified in below when dividing by dxsq
-        if ( idynamic == 3 ) then
-          gnudge = 0.09_rkx/dt2
+        if ( bdy_dm > d_zero ) then
+          gnudge = bdy_dm
         else
+          ! The dxsq is simplified in below when dividing by dxsq
           gnudge = 0.02_rkx/dt2
         end if
+        if ( myid == italk ) then
+          write(stdout, '(a,f12.8,a,f12.8)') &
+            ' Nudging coefficients F1=',fnudge,', F2=',gnudge
+        end if
       end if
-      if ( myid == italk ) then
-        write(stdout, '(a,f12.8,a,f12.8)') &
-          ' Nudging coefficients F1=',fnudge,', F2=',gnudge
-      end if
-    end if
-    if ( iboudy == 1 .or. idynamic == 2 ) then
-      do n = 2, nspgx-1
-        xfun = real(nspgx-n,rkx)/real(nspgx-2,rkx)
-        fcx(n) = fnudge*xfun
-        gcx(n) = gnudge*xfun
-      end do
-      do n = 2, nspgd-1
-        xfun = real(nspgd-n,rkx)/real(nspgd-2,rkx)
-        fcd(n) = fnudge*xfun
-        gcd(n) = gnudge*xfun
-      end do
-    end if
-    if ( iboudy == 4 ) then
-      wgtd(2) = 0.20_rkx
-      wgtd(3) = 0.55_rkx
-      wgtd(4) = 0.80_rkx
-      wgtd(5) = 0.95_rkx
-      do k = 6, nspgd-1
-        wgtd(k) = d_one
-      end do
-      wgtx(2) = 0.4_rkx
-      wgtx(3) = 0.7_rkx
-      wgtx(4) = 0.9_rkx
-      do k = 5, nspgx-1
-        wgtx(k) = 1.0_rkx
-      end do
-    end if
-    if ( iboudy == 5 ) then
-      call exponential_nudging(anudge)
-      do k = 1, kz
+      if ( iboudy == 1 .or. idynamic == 2 ) then
         do n = 2, nspgx-1
-          xfun = exp(-(real(n-2,rkx)/anudge(k)))
-          hefc(n,k) = fnudge*xfun
-          hegc(n,k) = gnudge*xfun
+          xfun = real(nspgx-n,rkx)/real(nspgx-2,rkx)
+          fcx(n) = fnudge*xfun
+          gcx(n) = gnudge*xfun
         end do
         do n = 2, nspgd-1
-          xfun = exp(-(real(n-2,rkx)/anudge(k)))
-          hefd(n,k) = fnudge*xfun
-          hegd(n,k) = gnudge*xfun
+          xfun = real(nspgd-n,rkx)/real(nspgd-2,rkx)
+          fcd(n) = fnudge*xfun
+          gcd(n) = gnudge*xfun
         end do
-      end do
-    end if
-    if ( iboudy == 6 ) then
-      do k = 1, kz
-        nb2 = d_two * nspgx
-        do n = 2, nspgx-1
-          xfun = d_half * (d_one - cos(mathpi/((n-nb2)/nb2)))
-          hefc(n,k) = fnudge*xfun
-          hegc(n,k) = gnudge*xfun
+      end if
+      if ( iboudy == 4 ) then
+        wgtd(2) = 0.20_rkx
+        wgtd(3) = 0.55_rkx
+        wgtd(4) = 0.80_rkx
+        wgtd(5) = 0.95_rkx
+        do k = 6, nspgd-1
+          wgtd(k) = d_one
         end do
-        nb2 = d_two * nspgd
-        do n = 2, nspgd-1
-          xfun = d_half * (d_one - cos(mathpi/((n-nb2)/nb2)))
-          hefd(n,k) = fnudge*xfun
-          hegd(n,k) = gnudge*xfun
+        wgtx(2) = 0.4_rkx
+        wgtx(3) = 0.7_rkx
+        wgtx(4) = 0.9_rkx
+        do k = 5, nspgx-1
+          wgtx(k) = 1.0_rkx
         end do
-      end do
+      end if
+      if ( iboudy == 5 ) then
+        call exponential_nudging(anudge)
+        do k = 1, kz
+          do n = 2, nspgx-1
+            xfun = exp(-(real(n-2,rkx)/anudge(k)))
+            hefc(n,k) = fnudge*xfun
+            hegc(n,k) = gnudge*xfun
+          end do
+          do n = 2, nspgd-1
+            xfun = exp(-(real(n-2,rkx)/anudge(k)))
+            hefd(n,k) = fnudge*xfun
+            hegd(n,k) = gnudge*xfun
+          end do
+        end do
+      end if
+      if ( iboudy == 6 ) then
+        do k = 1, kz
+          nb2 = d_two * nspgx
+          do n = 2, nspgx-1
+            xfun = d_half * (d_one - cos(mathpi/((n-nb2)/nb2)))
+            hefc(n,k) = fnudge*xfun
+            hegc(n,k) = gnudge*xfun
+          end do
+          nb2 = d_two * nspgd
+          do n = 2, nspgd-1
+            xfun = d_half * (d_one - cos(mathpi/((n-nb2)/nb2)))
+            hefd(n,k) = fnudge*xfun
+            hegd(n,k) = gnudge*xfun
+          end do
+        end do
+      end if
     end if
 #ifdef DEBUG
     call time_end(subroutine_name,idindx)
@@ -628,8 +701,9 @@ module mod_bdycod
     end if
 
     if ( idynamic == 2 ) then
-      call read_icbc(nhbh0%ps,xtsb%b0,mddom%ldmsk,xub%b0,xvb%b0, &
-                     xtb%b0,xqb%b0,xlb%b0,xib%b0,xppb%b0,xwwb%b0)
+      call read_icbc(nhbh0%ps,xtsb%b0,mddom%ldmsk,dub%b0,dvb%b0, &
+                     xtb%b0,xqb%b0,xlb%b0,xib%b0,xppb%b0,xwwb%b0,&
+                     xpaib%b0)
 
       if ( ichem == 1 .or. iclimaaer == 1 ) then
         do concurrent ( j = jce1:jce2, i = ice1:ice2 )
@@ -640,13 +714,14 @@ module mod_bdycod
         end do
       end if
     else if ( idynamic == 3 ) then
-      call read_icbc(xpsb%b0,xtsb%b0,mddom%ldmsk,xub%b0,xvb%b0, &
-                     xtb%b0,xqb%b0,xlb%b0,xib%b0,xppb%b0,xwwb%b0)
+      call read_icbc(xpsb%b0,xtsb%b0,mddom%ldmsk,dub%b0,dvb%b0,  &
+                     xtb%b0,xqb%b0,xlb%b0,xib%b0,xppb%b0,xwwb%b0,&
+                     xpaib%b0)
       if ( moloch_do_test_1 ) then
-        call moloch_static_test1(xtb%b0,xqb%b0,xub%b0,xvb%b0,xpsb%b0,xtsb%b0)
+        call moloch_static_test1(xtb%b0,xqb%b0,dub%b0,dvb%b0,xpsb%b0,xtsb%b0)
       end if
       if ( moloch_do_test_2 ) then
-        call moloch_static_test2(xtb%b0,xqb%b0,xub%b0,xvb%b0,xpsb%b0,xtsb%b0)
+        call moloch_static_test2(xtb%b0,xqb%b0,dub%b0,dvb%b0,xpsb%b0,xtsb%b0)
       end if
 
       if ( ichem == 1 .or. iclimaaer == 1 ) then
@@ -658,8 +733,9 @@ module mod_bdycod
         end do
       end if
     else
-      call read_icbc(xpsb%b0,xtsb%b0,mddom%ldmsk,xub%b0,xvb%b0, &
-                     xtb%b0,xqb%b0,xlb%b0,xib%b0,xppb%b0,xwwb%b0)
+      call read_icbc(xpsb%b0,xtsb%b0,mddom%ldmsk,dub%b0,dvb%b0,  &
+                     xtb%b0,xqb%b0,xlb%b0,xib%b0,xppb%b0,xwwb%b0,&
+                     xpaib%b0)
     end if
 
     if ( islab_ocean == 1 .and. do_qflux_adj ) then
@@ -685,15 +761,21 @@ module mod_bdycod
     end if
 
     if ( idynamic == 1 ) then
+      !$acc kernels
       xpsb%b0(:,:) = (xpsb%b0(:,:)*d_r10)-ptop
+      !$acc end kernels
       call exchange(xpsb%b0,1,jce1,jce2,ice1,ice2)
       call psc2psd(xpsb%b0,psdot)
     else if ( idynamic == 2 ) then
+      !$acc kernels
       xpsb%b0(:,:) = atm0%ps(:,:) * d_r1000 ! Cb
       psdot(:,:) = atm0%psdot(jde1:jde2,ide1:ide2) * d_r1000
       xpsb%b1(:,:) = xpsb%b0(:,:)
+      !$acc end kernels
     else
+      !$acc kernels
       xpsb%b0(:,:) = xpsb%b0(:,:)*d_100
+      !$acc end kernels
       call exchange(xpsb%b0,1,jce1,jce2,ice1,ice2)
     end if
     !
@@ -701,8 +783,8 @@ module mod_bdycod
     ! Couple pressure u,v,t,q (pp,ww)
     !
     if ( idynamic /= 3 ) then
-      call couple(xub%b0,psdot,jde1,jde2,ide1,ide2,1,kz)
-      call couple(xvb%b0,psdot,jde1,jde2,ide1,ide2,1,kz)
+      call couple(dub%b0,psdot,jde1,jde2,ide1,ide2,1,kz)
+      call couple(dvb%b0,psdot,jde1,jde2,ide1,ide2,1,kz)
       call couple(xtb%b0,xpsb%b0,jce1,jce2,ice1,ice2,1,kz)
       call couple(xqb%b0,xpsb%b0,jce1,jce2,ice1,ice2,1,kz)
       if ( present_qc ) then
@@ -711,9 +793,12 @@ module mod_bdycod
       if ( present_qi ) then
         call couple(xib%b0,xpsb%b0,jce1,jce2,ice1,ice2,1,kz)
       end if
+      call exchange(dub%b0,1,jde1,jde2,ide1,ide2,1,kz)
+      call exchange(dvb%b0,1,jde1,jde2,ide1,ide2,1,kz)
+    else
+      call exchange(dub%b0,2,jde1,jde2,ide1,ide2,1,kz)
+      call exchange(dvb%b0,2,jde1,jde2,ide1,ide2,1,kz)
     end if
-    call exchange(xub%b0,1,jde1,jde2,ide1,ide2,1,kz)
-    call exchange(xvb%b0,1,jde1,jde2,ide1,ide2,1,kz)
     call exchange(xtb%b0,1,jce1,jce2,ice1,ice2,1,kz)
     call exchange(xqb%b0,1,jce1,jce2,ice1,ice2,1,kz)
     if ( present_qc ) then
@@ -727,6 +812,8 @@ module mod_bdycod
       call couple(xwwb%b0,xpsb%b0,jce1,jce2,ice1,ice2,1,kzp1)
       call exchange(xppb%b0,1,jce1,jce2,ice1,ice2,1,kz)
       call exchange(xwwb%b0,1,jce1,jce2,ice1,ice2,1,kzp1)
+    else if ( idynamic == 3 ) then
+      call exchange(xpaib%b0,1,jce1,jce2,ice1,ice2,1,kz)
     end if
 
     bdydate2 = bdydate2 + intbdy
@@ -745,8 +832,9 @@ module mod_bdycod
     end if
 
     if ( idynamic == 2 ) then
-      call read_icbc(nhbh1%ps,xtsb%b1,mddom%ldmsk,xub%b1,xvb%b1, &
-                     xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1)
+      call read_icbc(nhbh1%ps,xtsb%b1,mddom%ldmsk,dub%b1,dvb%b1, &
+                     xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1,&
+                     xpaib%b1)
       if ( ichem == 1 .or. iclimaaer == 1 ) then
         do concurrent ( j = jce1:jce2, i = ice1:ice2 )
           nhbh1%ps(j,i) = nhbh1%ps(j,i) * d_r10 - ptop
@@ -756,13 +844,14 @@ module mod_bdycod
         end do
       end if
     else if ( idynamic == 3 ) then
-      call read_icbc(xpsb%b1,xtsb%b1,mddom%ldmsk,xub%b1,xvb%b1, &
-                     xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1)
+      call read_icbc(xpsb%b1,xtsb%b1,mddom%ldmsk,dub%b1,dvb%b1,  &
+                     xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1,&
+                     xpaib%b1)
       if ( moloch_do_test_1 ) then
-        call moloch_static_test1(xtb%b1,xqb%b1,xub%b1,xvb%b1,xpsb%b1,xtsb%b1)
+        call moloch_static_test1(xtb%b1,xqb%b1,dub%b1,dvb%b1,xpsb%b1,xtsb%b1)
       end if
       if ( moloch_do_test_2 ) then
-        call moloch_static_test2(xtb%b1,xqb%b1,xub%b1,xvb%b1,xpsb%b1,xtsb%b1)
+        call moloch_static_test2(xtb%b1,xqb%b1,dub%b1,dvb%b1,xpsb%b1,xtsb%b1)
       end if
 
       if ( ichem == 1 .or. iclimaaer == 1 ) then
@@ -774,8 +863,9 @@ module mod_bdycod
         end do
       end if
     else
-      call read_icbc(xpsb%b1,xtsb%b1,mddom%ldmsk,xub%b1,xvb%b1, &
-                     xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1)
+      call read_icbc(xpsb%b1,xtsb%b1,mddom%ldmsk,dub%b1,dvb%b1,  &
+                     xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1,&
+                     xpaib%b1)
     end if
 
     if ( islab_ocean == 1 .and. do_qflux_adj ) then
@@ -803,19 +893,23 @@ module mod_bdycod
     ! Repeat for T2
     !
     if ( idynamic == 1 ) then
+      !$acc kernels
       xpsb%b1(:,:) = (xpsb%b1(:,:)*d_r10)-ptop
+      !$acc end kernels
       call exchange(xpsb%b1,1,jce1,jce2,ice1,ice2)
       call psc2psd(xpsb%b1,psdot)
     else if ( idynamic == 3 ) then
+      !$acc kernels
       xpsb%b1(:,:) = xpsb%b1(:,:)*d_100
+      !$acc end kernels
       call exchange(xpsb%b1,1,jce1,jce2,ice1,ice2)
     end if
     !
     ! Couple pressure u,v,t,q
     !
     if ( idynamic /= 3 ) then
-      call couple(xub%b1,psdot,jde1,jde2,ide1,ide2,1,kz)
-      call couple(xvb%b1,psdot,jde1,jde2,ide1,ide2,1,kz)
+      call couple(dub%b1,psdot,jde1,jde2,ide1,ide2,1,kz)
+      call couple(dvb%b1,psdot,jde1,jde2,ide1,ide2,1,kz)
       call couple(xtb%b1,xpsb%b1,jce1,jce2,ice1,ice2,1,kz)
       call couple(xqb%b1,xpsb%b1,jce1,jce2,ice1,ice2,1,kz)
       if ( present_qc ) then
@@ -824,9 +918,12 @@ module mod_bdycod
       if ( present_qi ) then
         call couple(xib%b1,xpsb%b1,jce1,jce2,ice1,ice2,1,kz)
       end if
+      call exchange(dub%b1,1,jde1,jde2,ide1,ide2,1,kz)
+      call exchange(dvb%b1,1,jde1,jde2,ide1,ide2,1,kz)
+    else
+      call exchange(dub%b1,2,jde1,jde2,ide1,ide2,1,kz)
+      call exchange(dvb%b1,2,jde1,jde2,ide1,ide2,1,kz)
     end if
-    call exchange(xub%b1,1,jde1,jde2,ide1,ide2,1,kz)
-    call exchange(xvb%b1,1,jde1,jde2,ide1,ide2,1,kz)
     call exchange(xtb%b1,1,jce1,jce2,ice1,ice2,1,kz)
     call exchange(xqb%b1,1,jce1,jce2,ice1,ice2,1,kz)
     if ( present_qc ) then
@@ -840,6 +937,8 @@ module mod_bdycod
       call couple(xwwb%b1,xpsb%b1,jce1,jce2,ice1,ice2,1,kzp1)
       call exchange(xppb%b1,1,jce1,jce2,ice1,ice2,1,kz)
       call exchange(xwwb%b1,1,jce1,jce2,ice1,ice2,1,kzp1)
+    else if ( idynamic == 3 ) then
+      call exchange(xpaib%b1,1,jce1,jce2,ice1,ice2,1,kz)
     end if
 
     if ( rcmtimer%start( ) ) then
@@ -912,42 +1011,6 @@ module mod_bdycod
         end do
       end if
     end if
-    !
-    ! Calculate time varying component
-    !
-    call timeint(xub%b1,xub%b0,xub%bt,jde1ga,jde2ga,ide1ga,ide2ga,1,kz,rdtbdy)
-    call timeint(xvb%b1,xvb%b0,xvb%bt,jde1ga,jde2ga,ide1ga,ide2ga,1,kz,rdtbdy)
-    call timeint(xtb%b1,xtb%b0,xtb%bt,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-    call timeint(xqb%b1,xqb%b0,xqb%bt,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-    if ( present_qc ) then
-      call timeint(xlb%b1,xlb%b0,xlb%bt,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-    end if
-    if ( present_qi ) then
-      call timeint(xib%b1,xib%b0,xib%bt,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-    end if
-    call timeint(xtsb%b1,xtsb%b0,xtsb%bt,jce1,jce2,ice1,ice2,rdtbdy)
-    if ( idynamic == 1 ) then
-      call timeint(xpsb%b1,xpsb%b0,xpsb%bt,jce1ga,jce2ga,ice1ga,ice2ga,rdtbdy)
-    else if ( idynamic == 2 ) then
-      call timeint(xppb%b1,xppb%b0,xppb%bt, &
-                   jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-      call timeint(xwwb%b1,xwwb%b0,xwwb%bt, &
-                   jce1ga,jce2ga,ice1ga,ice2ga,1,kzp1,rdtbdy)
-    else if ( idynamic == 3 ) then
-      !jday = yeardayfrac(rcmtimer%idate)
-      call paicompute(xpsb%b0,mo_atm%zeta,xtb%b0,xqb%b0,xpaib%b0)
-      call paicompute(xpsb%b1,mo_atm%zeta,xtb%b1,xqb%b1,xpaib%b1)
-      !$acc kernels
-      xthb%b0(:,:,:) = (xtb%b0(:,:,:)*(d_one+ep1*xqb%b0(:,:,:)))/xpaib%b0(:,:,:)
-      xthb%b1(:,:,:) = (xtb%b1(:,:,:)*(d_one+ep1*xqb%b1(:,:,:)))/xpaib%b1(:,:,:)
-      !$acc end kernels
-      call timeint(xpsb%b1,xpsb%b0,xpsb%bt,jce1ga,jce2ga,ice1ga,ice2ga,rdtbdy)
-      call timeint(xpaib%b1,xpaib%b0,xpaib%bt, &
-                   jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-      call timeint(xthb%b1,xthb%b0,xthb%bt, &
-                   jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-    end if
-
 #ifdef ASYNC_NETCDF
     call init_bdyin_prefetch()
 #endif
@@ -1023,8 +1086,6 @@ module mod_bdycod
     real(rkx), pointer, contiguous, dimension(:,:,:) :: t1 => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: q0 => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: q1 => null( )
-    real(rkx), pointer, contiguous, dimension(:,:,:) :: th0 => null( )
-    real(rkx), pointer, contiguous, dimension(:,:,:) :: th1 => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: l0 => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: l1 => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: i0 => null( )
@@ -1049,10 +1110,10 @@ module mod_bdycod
     call time_begin(subroutine_name,idindx)
 #endif
     !@acc call nvtxStartRange("bdyin")
-    u0 => xub%b0
-    u1 => xub%b1
-    v0 => xvb%b0
-    v1 => xvb%b1
+    u0 => dub%b0
+    u1 => dub%b1
+    v0 => dvb%b0
+    v1 => dvb%b1
     t0 => xtb%b0
     t1 => xtb%b1
     q0 => xqb%b0
@@ -1073,8 +1134,6 @@ module mod_bdycod
     else if ( idynamic == 3 ) then
       pai0 => xpaib%b0
       pai1 => xpaib%b1
-      th0 => xthb%b0
-      th1 => xthb%b1
     end if
     ts0 => xtsb%b0
     ts1 => xtsb%b1
@@ -1113,16 +1172,15 @@ module mod_bdycod
       pp0(:,:,:) = pp1(:,:,:)
       ww0(:,:,:) = ww1(:,:,:)
       !$acc end kernels
+    else if ( idynamic == 3 ) then
+      !$acc kernels
+      ps0(:,:) = ps1(:,:)
+      pai0(:,:,:) = pai1(:,:,:)
+      !$acc end kernels
     else
       !$acc kernels
       ps0(:,:) = ps1(:,:)
       !$acc end kernels
-      if ( idynamic == 3 ) then
-        !$acc kernels
-        pai0(:,:,:) = pai1(:,:,:)
-        th0(:,:,:) = th1(:,:,:)
-        !$acc end kernels
-      end if
     end if
 
     if ( update_slabocn ) then
@@ -1150,12 +1208,13 @@ module mod_bdycod
     if ( idynamic == 2 ) then
 #ifdef ASYNC_NETCDF
       call consume_icbc_prefetch(bdydate2,nhbh1%ps,xtsb%b1, &
-                     mddom%ldmsk,xub%b1,xvb%b1,xtb%b1,xqb%b1, &
-                     xlb%b1,xib%b1,xppb%b1,xwwb%b1,prefetched)
+                     mddom%ldmsk,dub%b1,dvb%b1,xtb%b1,xqb%b1, &
+                     xlb%b1,xib%b1,xppb%b1,xwwb%b1,xpaib%b1,prefetched)
       if ( .not. prefetched ) then
 #endif
-        call read_icbc(nhbh1%ps,xtsb%b1,mddom%ldmsk,xub%b1,xvb%b1, &
-                       xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1)
+        call read_icbc(nhbh1%ps,xtsb%b1,mddom%ldmsk,dub%b1,dvb%b1, &
+                       xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1,&
+                       xpaib%b1)
 #ifdef ASYNC_NETCDF
       end if
 #endif
@@ -1170,20 +1229,21 @@ module mod_bdycod
     else if ( idynamic == 3 ) then
 #ifdef ASYNC_NETCDF
       call consume_icbc_prefetch(bdydate2,xpsb%b1,xtsb%b1, &
-                     mddom%ldmsk,xub%b1,xvb%b1,xtb%b1,xqb%b1, &
-                     xlb%b1,xib%b1,xppb%b1,xwwb%b1,prefetched)
+                     mddom%ldmsk,dub%b1,dvb%b1,xtb%b1,xqb%b1, &
+                     xlb%b1,xib%b1,xppb%b1,xwwb%b1,xpaib%b1,prefetched)
       if ( .not. prefetched ) then
 #endif
-        call read_icbc(xpsb%b1,xtsb%b1,mddom%ldmsk,xub%b1,xvb%b1, &
-                       xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1)
+        call read_icbc(xpsb%b1,xtsb%b1,mddom%ldmsk,dub%b1,dvb%b1,  &
+                       xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1,&
+                       xpaib%b1)
 #ifdef ASYNC_NETCDF
       end if
 #endif
       if ( moloch_do_test_1 ) then
-        call moloch_static_test1(xtb%b1,xqb%b1,xub%b1,xvb%b1,xpsb%b1,xtsb%b1)
+        call moloch_static_test1(xtb%b1,xqb%b1,dub%b1,dvb%b1,xpsb%b1,xtsb%b1)
       end if
       if ( moloch_do_test_2 ) then
-        call moloch_static_test2(xtb%b1,xqb%b1,xub%b1,xvb%b1,xpsb%b1,xtsb%b1)
+        call moloch_static_test2(xtb%b1,xqb%b1,dub%b1,dvb%b1,xpsb%b1,xtsb%b1)
       end if
 
       if ( ichem == 1 .or. iclimaaer == 1 ) then
@@ -1197,12 +1257,13 @@ module mod_bdycod
     else
 #ifdef ASYNC_NETCDF
       call consume_icbc_prefetch(bdydate2,xpsb%b1,xtsb%b1, &
-                     mddom%ldmsk,xub%b1,xvb%b1,xtb%b1,xqb%b1, &
-                     xlb%b1,xib%b1,xppb%b1,xwwb%b1,prefetched)
+                     mddom%ldmsk,dub%b1,dvb%b1,xtb%b1,xqb%b1, &
+                     xlb%b1,xib%b1,xppb%b1,xwwb%b1,xpaib%b1,prefetched)
       if ( .not. prefetched ) then
 #endif
-        call read_icbc(xpsb%b1,xtsb%b1,mddom%ldmsk,xub%b1,xvb%b1, &
-                       xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1)
+        call read_icbc(xpsb%b1,xtsb%b1,mddom%ldmsk,dub%b1,dvb%b1,  &
+                       xtb%b1,xqb%b1,xlb%b1,xib%b1,xppb%b1,xwwb%b1,&
+                       xpaib%b1)
 #ifdef ASYNC_NETCDF
       end if
 #endif
@@ -1238,8 +1299,8 @@ module mod_bdycod
     ! Couple pressure u,v,t,q
     !
     if ( idynamic /= 3 ) then
-      call couple(xub%b1,psdot,jde1,jde2,ide1,ide2,1,kz)
-      call couple(xvb%b1,psdot,jde1,jde2,ide1,ide2,1,kz)
+      call couple(dub%b1,psdot,jde1,jde2,ide1,ide2,1,kz)
+      call couple(dvb%b1,psdot,jde1,jde2,ide1,ide2,1,kz)
       call couple(xtb%b1,xpsb%b1,jce1,jce2,ice1,ice2,1,kz)
       call couple(xqb%b1,xpsb%b1,jce1,jce2,ice1,ice2,1,kz)
       if ( present_qc ) then
@@ -1248,9 +1309,12 @@ module mod_bdycod
       if ( present_qi ) then
         call couple(xib%b1,xpsb%b1,jce1,jce2,ice1,ice2,1,kz)
       end if
+      call exchange(dub%b1,1,jde1,jde2,ide1,ide2,1,kz)
+      call exchange(dvb%b1,1,jde1,jde2,ide1,ide2,1,kz)
+    else
+      call exchange(dub%b1,2,jde1,jde2,ide1,ide2,1,kz)
+      call exchange(dvb%b1,2,jde1,jde2,ide1,ide2,1,kz)
     end if
-    call exchange(xub%b1,1,jde1,jde2,ide1,ide2,1,kz)
-    call exchange(xvb%b1,1,jde1,jde2,ide1,ide2,1,kz)
     call exchange(xtb%b1,1,jce1,jce2,ice1,ice2,1,kz)
     call exchange(xqb%b1,1,jce1,jce2,ice1,ice2,1,kz)
     if ( present_qc ) then
@@ -1264,37 +1328,8 @@ module mod_bdycod
       call couple(xwwb%b1,xpsb%b1,jce1,jce2,ice1,ice2,1,kzp1)
       call exchange(xppb%b1,1,jce1,jce2,ice1,ice2,1,kz)
       call exchange(xwwb%b1,1,jce1,jce2,ice1,ice2,1,kzp1)
-    end if
-
-    ! Linear time interpolation
-    call timeint(xub%b1,xub%b0,xub%bt,jde1ga,jde2ga,ide1ga,ide2ga,1,kz,rdtbdy)
-    call timeint(xvb%b1,xvb%b0,xvb%bt,jde1ga,jde2ga,ide1ga,ide2ga,1,kz,rdtbdy)
-    call timeint(xtb%b1,xtb%b0,xtb%bt,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-    call timeint(xqb%b1,xqb%b0,xqb%bt,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-    if ( present_qc ) then
-      call timeint(xlb%b1,xlb%b0,xlb%bt,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-    end if
-    if ( present_qi ) then
-      call timeint(xib%b1,xib%b0,xib%bt,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-    end if
-    if ( idynamic == 1 ) then
-      call timeint(xpsb%b1,xpsb%b0,xpsb%bt,jce1ga,jce2ga,ice1ga,ice2ga,rdtbdy)
-    else if ( idynamic == 2 ) then
-      call timeint(xppb%b1,xppb%b0,xppb%bt, &
-                   jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-      call timeint(xwwb%b1,xwwb%b0,xwwb%bt, &
-                   jce1ga,jce2ga,ice1ga,ice2ga,1,kzp1,rdtbdy)
     else if ( idynamic == 3 ) then
-      !jday = yeardayfrac(rcmtimer%idate)
-      call paicompute(xpsb%b1,mo_atm%zeta,xtb%b1,xqb%b1,xpaib%b1)
-      !$acc kernels
-      xthb%b1(:,:,:) = (xtb%b1(:,:,:)*(d_one+ep1*xqb%b1(:,:,:)))/xpaib%b1(:,:,:)
-      !$acc end kernels
-      call timeint(xpsb%b1,xpsb%b0,xpsb%bt,jce1ga,jce2ga,ice1ga,ice2ga,rdtbdy)
-      call timeint(xpaib%b1,xpaib%b0,xpaib%bt, &
-                   jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
-      call timeint(xthb%b1,xthb%b0,xthb%bt, &
-                   jce1ga,jce2ga,ice1ga,ice2ga,1,kz,rdtbdy)
+      call exchange(xpaib%b1,1,jce1,jce2,ice1,ice2,1,kz)
     end if
     !
     ! Update ground temperature on Ocean/Lakes
@@ -1363,8 +1398,6 @@ module mod_bdycod
       end if
     end if
 
-    call timeint(xtsb%b1,xtsb%b0,xtsb%bt,jce1,jce2,ice1,ice2,rdtbdy)
-
     if ( myid == italk ) then
       write (stdout,*) 'READY  BC from     ', &
             tochar10(bdydate1), ' to ', tochar10(bdydate2)
@@ -1386,9 +1419,9 @@ module mod_bdycod
   !
   !     xt : elapsed time from the initial boundary values.
   !
-  subroutine bdyuv(xt)
+  subroutine bdyuv(x0,x1)
     implicit none
-    real(rkx), intent(in) :: xt
+    real(rkx), intent(in) :: x0, x1
     integer(ik4) :: i, j, k
 #ifdef DEBUG
     character(len=dbgslen) :: subroutine_name = 'bdyuv'
@@ -1434,14 +1467,14 @@ module mod_bdycod
       !
       if ( ma%has_bdyleft ) then
         do concurrent ( i = ide1:ide2, k = 1:kz )
-          wue(i,k) = xub%b0(jde1,i,k)
-          wve(i,k) = xvb%b0(jde1,i,k)
+          wue(i,k) = dub%b0(jde1,i,k)
+          wve(i,k) = dvb%b0(jde1,i,k)
         end do
       end if
       if ( ma%has_bdyright ) then
         do concurrent ( i = ide1:ide2, k = 1:kz )
-          eue(i,k) = xub%b0(jde2,i,k)
-          eve(i,k) = xvb%b0(jde2,i,k)
+          eue(i,k) = dub%b0(jde2,i,k)
+          eve(i,k) = dvb%b0(jde2,i,k)
         end do
       end if
       !
@@ -1449,14 +1482,14 @@ module mod_bdycod
       !
       if ( ma%has_bdybottom ) then
         do concurrent ( j = jde1:jde2, k = 1:kz )
-          sue(j,k) = xub%b0(j,ide1,k)
-          sve(j,k) = xvb%b0(j,ide1,k)
+          sue(j,k) = dub%b0(j,ide1,k)
+          sve(j,k) = dvb%b0(j,ide1,k)
         end do
       end if
       if ( ma%has_bdytop ) then
         do concurrent ( j = jde1:jde2, k = 1:kz )
-          nue(j,k) = xub%b0(j,ide2,k)
-          nve(j,k) = xvb%b0(j,ide2,k)
+          nue(j,k) = dub%b0(j,ide2,k)
+          nve(j,k) = dvb%b0(j,ide2,k)
         end do
       end if
     else ! NOT Fixed
@@ -1467,14 +1500,14 @@ module mod_bdycod
       !
       if ( ma%has_bdyleft ) then
         do concurrent ( i = idi1:idi2, k = 1:kz )
-          wue(i,k) = (xub%b0(jde1,i,k) + xt*xub%bt(jde1,i,k))
-          wve(i,k) = (xvb%b0(jde1,i,k) + xt*xvb%bt(jde1,i,k))
+          wue(i,k) = (x0*dub%b0(jde1,i,k) + x1*dub%b1(jde1,i,k))
+          wve(i,k) = (x0*dvb%b0(jde1,i,k) + x1*dvb%b1(jde1,i,k))
         end do
       end if
       if ( ma%has_bdyright ) then
         do concurrent ( i = idi1:idi2, k = 1:kz )
-          eue(i,k) = (xub%b0(jde2,i,k) + xt*xub%bt(jde2,i,k))
-          eve(i,k) = (xvb%b0(jde2,i,k) + xt*xvb%bt(jde2,i,k))
+          eue(i,k) = (x0*dub%b0(jde2,i,k) + x1*dub%b1(jde2,i,k))
+          eve(i,k) = (x0*dvb%b0(jde2,i,k) + x1*dvb%b1(jde2,i,k))
         end do
       end if
       !
@@ -1482,14 +1515,14 @@ module mod_bdycod
       !
       if ( ma%has_bdybottom ) then
         do concurrent ( j = jde1:jde2, k = 1:kz )
-          sue(j,k) = (xub%b0(j,ide1,k) + xt*xub%bt(j,ide1,k))
-          sve(j,k) = (xvb%b0(j,ide1,k) + xt*xvb%bt(j,ide1,k))
+          sue(j,k) = (x0*dub%b0(j,ide1,k) + x1*dub%b1(j,ide1,k))
+          sve(j,k) = (x0*dvb%b0(j,ide1,k) + x1*dvb%b1(j,ide1,k))
         end do
       end if
       if ( ma%has_bdytop ) then
         do concurrent ( j = jde1:jde2, k = 1:kz )
-          nue(j,k) = (xub%b0(j,ide2,k) + xt*xub%bt(j,ide2,k))
-          nve(j,k) = (xvb%b0(j,ide2,k) + xt*xvb%bt(j,ide2,k))
+          nue(j,k) = (x0*dub%b0(j,ide2,k) + x1*dub%b1(j,ide2,k))
+          nve(j,k) = (x0*dvb%b0(j,ide2,k) + x1*dvb%b1(j,ide2,k))
         end do
       end if
     end if
@@ -1577,21 +1610,272 @@ module mod_bdycod
   subroutine bdyval
     implicit none
     integer(ik4) :: i, j, k, n
-    real(rkx) :: qext, qint, qxint, qrat, windavg, tkeint
-    real(rkx) :: xt
+    real(rkx) :: qext, qint, qxint, qzero, qrat, windavg, tkeint
+    real(rkx) :: x0, x1
 #ifdef DEBUG
     character(len=dbgslen) :: subroutine_name = 'bdyval'
     integer(ik4), save :: idindx = 0
     call time_begin(subroutine_name,idindx)
 #endif
     !
-    ! Fill up the boundary value for xxb variables from xxa variables:
-    ! if this subroutine is called for the first time, this part
-    ! shall be skipped.
+    ! Set time
     !
-    xt = xbctime + dt
-    if ( rcmtimer%integrating( ) ) then
-      if ( idynamic /= 3 ) then
+    x1 = (xbctime + dt)*rtb
+    x0 = 1.0_rkx - x1
+    !
+    ! Set boundary conditions
+    !
+    ! MOLOCH
+    !
+    if ( idynamic == 3 ) then
+      !
+      ! west boundary: corners excluded
+      !
+      if ( ma%has_bdyleft ) then
+        do concurrent ( i = ici1:ici2 )
+          sfs%psa(jde1,i) = x0*xpsb%b0(jde1,i) + x1*xpsb%b1(jde1,i)
+        end do
+        do concurrent ( i = ici1:ici2, k = 1:kz )
+          mo_atm%u(jde1,i,k) = x0*dub%b0(jde1,i,k) + x1*dub%b1(jde1,i,k)
+        end do
+        do concurrent ( i = idi1:idi2, k = 1:kz )
+          mo_atm%v(jce1,i,k) = x0*dvb%b0(jce1,i,k) + x1*dvb%b1(jce1,i,k)
+        end do
+        do concurrent ( i = ici1:ici2, k = 1:kz )
+          mo_atm%t(jce1,i,k) = x0*xtb%b0(jce1,i,k)+x1*xtb%b1(jce1,i,k)
+          mo_atm%pai(jce1,i,k) = x0*xpaib%b0(jce1,i,k)+x1*xpaib%b1(jce1,i,k)
+          mo_atm%qx(jce1,i,k,iqv) = x0*xqb%b0(jce1,i,k)+x1*xqb%b1(jce1,i,k)
+        end do
+        if ( present_qc ) then
+          do concurrent ( i = ici1:ici2, k = 1:kz )
+            mo_atm%qx(jce1,i,k,iqc) = x0*xlb%b0(jce1,i,k)+x1*xlb%b1(jce1,i,k)
+          end do
+        end if
+        if ( present_qi .and. ipptls > 1 ) then
+          do concurrent ( i = ici1:ici2, k = 1:kz )
+            mo_atm%qx(jce1,i,k,iqi) = x0*xib%b0(jce1,i,k)+x1*xib%b1(jce1,i,k)
+          end do
+        end if
+        do concurrent ( i = ici1:ici2, k = 1:kz, n = iqfrst:nqx )
+          if ( present_qc .and. n == iqc ) cycle
+          if ( present_qi .and. n == iqi ) cycle
+          qxint = mo_atm%qx(jci1,i,k,n)
+          qzero = qxzeroval(n)
+          if ( mo_atm%u(jde1,i,k) > d_zero ) then
+            mo_atm%qx(jce1,i,k,n) = max(qzero,0.5_rkx*(qxint+qzero))
+          else
+            mo_atm%qx(jce1,i,k,n) = qxint
+          end if
+        end do
+        do concurrent ( i = ici1:ici2, k = 1:kz )
+          if ( mo_atm%u(jde1,i,k) > d_zero ) then
+            mo_atm%w(jce1,i,k) = 0.5_rkx*mo_atm%w(jci1,i,k)
+          else
+            mo_atm%w(jce1,i,k) = mo_atm%w(jci1,i,k)
+          end if
+        end do
+        if ( ibltyp == 2 ) then
+          do concurrent ( i = ici1:ici2 )
+            mo_atm%tke(jce1,i,1) = tkemin ! West boundary
+          end do
+          do concurrent ( i = ici1:ici2, k = 2:kz )
+            if ( mo_atm%u(jde1,i,k)+mo_atm%u(jde1,i,k-1) > d_zero ) then
+              mo_atm%tke(jce1,i,k+1) = tkemin
+            else
+              mo_atm%tke(jce1,i,k+1) = mo_atm%tke(jci1,i,k+1)
+            end if
+          end do
+        end if
+      end if
+      !
+      ! east boundary: corners excluded
+      !
+      if ( ma%has_bdyright ) then
+        do concurrent ( i = ici1:ici2 )
+          sfs%psa(jce2,i) = x0*xpsb%b0(jce2,i) + x1*xpsb%b1(jce2,i)
+        end do
+        do concurrent ( i = ici1:ici2, k = 1:kz )
+          mo_atm%u(jde2,i,k) = x0*dub%b0(jde2,i,k) + x1*dub%b1(jde2,i,k)
+        end do
+        do concurrent ( i = idi1:idi2, k = 1:kz )
+          mo_atm%v(jce2,i,k) = x0*dvb%b0(jce2,i,k) + x1*dvb%b1(jce2,i,k)
+        end do
+        do concurrent ( i = ici1:ici2, k = 1:kz )
+          mo_atm%t(jce2,i,k) = x0*xtb%b0(jce2,i,k)+x1*xtb%b1(jce2,i,k)
+          mo_atm%pai(jce2,i,k) = x0*xpaib%b0(jce2,i,k)+x1*xpaib%b1(jce2,i,k)
+          mo_atm%qx(jce2,i,k,iqv) = x0*xqb%b0(jce2,i,k)+x1*xqb%b1(jce2,i,k)
+        end do
+        if ( present_qc ) then
+          do concurrent ( i = ici1:ici2, k = 1:kz )
+            mo_atm%qx(jce2,i,k,iqc) = x0*xlb%b0(jce2,i,k)+x1*xlb%b1(jce2,i,k)
+          end do
+        end if
+        if ( present_qi .and. ipptls > 1 ) then
+          do concurrent ( i = ici1:ici2, k = 1:kz )
+            mo_atm%qx(jce2,i,k,iqi) = x0*xib%b0(jce2,i,k)+x1*xib%b1(jce2,i,k)
+          end do
+        end if
+        do concurrent ( i = ici1:ici2, k = 1:kz, n = iqfrst:nqx )
+          if ( present_qc .and. n == iqc ) cycle
+          if ( present_qi .and. n == iqi ) cycle
+          qxint = mo_atm%qx(jci2,i,k,n)
+          qzero = qxzeroval(n)
+          if ( mo_atm%u(jde2,i,k) < d_zero ) then
+            mo_atm%qx(jce2,i,k,n) = max(qzero,0.5_rkx*(qxint+qzero))
+          else
+            mo_atm%qx(jce2,i,k,n) = qxint
+          end if
+        end do
+        do concurrent ( i = ici1:ici2, k = 1:kz )
+          if ( mo_atm%u(jde2,i,k) < d_zero ) then
+            mo_atm%w(jce2,i,k) = 0.5_rkx*mo_atm%w(jci2,i,k)
+          else
+            mo_atm%w(jce2,i,k) = mo_atm%w(jci2,i,k)
+          end if
+        end do
+        if ( ibltyp == 2 ) then
+          do concurrent ( i = ici1:ici2 )
+            mo_atm%tke(jce2,i,1) = tkemin ! East boundary
+          end do
+          do concurrent ( i = ici1:ici2, k = 2:kz )
+            if ( mo_atm%u(jde2,i,k) + mo_atm%u(jde2,i,k-1) < d_zero ) then
+              mo_atm%tke(jce2,i,k+1) = tkemin
+            else
+              mo_atm%tke(jce2,i,k+1) = mo_atm%tke(jci2,i,k+1)
+            end if
+          end do
+        end if
+      end if
+      !
+      ! south boundary: corners included
+      !
+      if ( ma%has_bdybottom ) then
+        do concurrent ( j = jce1:jce2 )
+          sfs%psa(j,ice1) = x0*xpsb%b0(j,ice1) + x1*xpsb%b1(j,ice1)
+        end do
+        do concurrent ( j = jde1:jde2, k = 1:kz )
+          mo_atm%u(j,ice1,k) = x0*dub%b0(j,ice1,k) + x1*dub%b1(j,ice1,k)
+        end do
+        do concurrent ( j = jce1:jce2, k = 1:kz )
+          mo_atm%v(j,ide1,k) = x0*dvb%b0(j,ide1,k) + x1*dvb%b1(j,ide1,k)
+        end do
+        do concurrent ( j = jce1:jce2, k = 1:kz )
+          mo_atm%t(j,ice1,k) = x0*xtb%b0(j,ice1,k)+x1*xtb%b1(j,ice1,k)
+          mo_atm%pai(j,ice1,k) = x0*xpaib%b0(j,ice1,k)+x1*xpaib%b1(j,ice1,k)
+          mo_atm%qx(j,ice1,k,iqv) = x0*xqb%b0(j,ice1,k)+x1*xqb%b1(j,ice1,k)
+        end do
+        if ( present_qc ) then
+          do concurrent ( j = jce1:jce2, k = 1:kz )
+            mo_atm%qx(j,ice1,k,iqc) = x0*xlb%b0(j,ice1,k)+x1*xlb%b1(j,ice1,k)
+          end do
+        end if
+        if ( present_qi .and. ipptls > 1 ) then
+          do concurrent ( j = jce1:jce2, k = 1:kz )
+            mo_atm%qx(j,ice1,k,iqi) = x0*xib%b0(j,ice1,k)+x1*xib%b1(j,ice1,k)
+          end do
+        end if
+        do concurrent ( j = jce1:jce2, k = 1:kz, n = iqfrst:nqx )
+          if ( present_qc .and. n == iqc ) cycle
+          if ( present_qi .and. n == iqi ) cycle
+          qxint = mo_atm%qx(j,ici1,k,n)
+          qzero = qxzeroval(n)
+          if ( mo_atm%v(j,ide1,k) > d_zero ) then
+            mo_atm%qx(j,ice1,k,n) = max(qzero,0.5_rkx*(qxint+qzero))
+          else
+            mo_atm%qx(j,ice1,k,n) = qxint
+          end if
+        end do
+        do concurrent ( j = jce1:jce2, k = 1:kz )
+          if ( mo_atm%v(j,ide1,k) > d_zero ) then
+            mo_atm%w(j,ice1,k) = 0.5_rkx*mo_atm%w(j,ici1,k)
+          else
+            mo_atm%w(j,ice1,k) = mo_atm%w(j,ici1,k)
+          end if
+        end do
+        if ( ibltyp == 2 ) then
+          do concurrent ( j = jce1:jce2 )
+            mo_atm%tke(j,ice1,1) = tkemin  ! South boundary
+          end do
+          do concurrent ( j = jce1:jce2, k = 2:kz )
+            if ( mo_atm%v(j,ide1,k) + mo_atm%v(j,ide1,k-1) > d_zero ) then
+              mo_atm%tke(j,ice1,k+1) = tkemin
+            else
+              mo_atm%tke(j,ice1,k+1) = mo_atm%tke(j,ici1,k+1)
+            end if
+          end do
+        end if
+      end if
+      !
+      ! north boundary: corners included
+      !
+      if ( ma%has_bdytop ) then
+        do concurrent ( j = jce1:jce2 )
+          sfs%psa(j,ice2) = x0*xpsb%b0(j,ice2) + x1*xpsb%b1(j,ice2)
+        end do
+        do concurrent ( j = jde1:jde2, k = 1:kz )
+          mo_atm%u(j,ice2,k) = x0*dub%b0(j,ice2,k) + x1*dub%b1(j,ice2,k)
+        end do
+        do concurrent ( j = jce1:jce2, k = 1:kz )
+          mo_atm%v(j,ide2,k) = x0*dvb%b0(j,ide2,k) + x1*dvb%b1(j,ide2,k)
+        end do
+        do concurrent ( j = jce1:jce2, k = 1:kz )
+          mo_atm%t(j,ice2,k) = x0*xtb%b0(j,ice2,k)+x1*xtb%b1(j,ice2,k)
+          mo_atm%pai(j,ice2,k) = x0*xpaib%b0(j,ice2,k)+x1*xpaib%b1(j,ice2,k)
+          mo_atm%qx(j,ice2,k,iqv) = x0*xqb%b0(j,ice2,k)+x1*xqb%b1(j,ice2,k)
+        end do
+        if ( present_qc ) then
+          do concurrent ( j = jce1:jce2, k = 1:kz )
+            mo_atm%qx(j,ice2,k,iqc) = x0*xlb%b0(j,ice2,k)+x1*xlb%b1(j,ice2,k)
+          end do
+        end if
+        if ( present_qi .and. ipptls > 1 ) then
+          do concurrent ( j = jce1:jce2, k = 1:kz )
+            mo_atm%qx(j,ice2,k,iqi) = x0*xib%b0(j,ice2,k)+x1*xib%b1(j,ice2,k)
+          end do
+        end if
+        do concurrent ( j = jce1:jce2, k = 1:kz, n = iqfrst:nqx )
+          if ( present_qc .and. n == iqc ) cycle
+          if ( present_qi .and. n == iqi ) cycle
+          qxint = mo_atm%qx(j,ici2,k,n)
+          qzero = qxzeroval(n)
+          if ( mo_atm%v(j,ide2,k) < d_zero ) then
+            mo_atm%qx(j,ice2,k,n) = max(qzero,0.5_rkx*(qxint+qzero))
+          else
+            mo_atm%qx(j,ice2,k,n) = qxint
+          end if
+        end do
+        do concurrent ( j = jce1:jce2, k = 1:kz )
+          if ( mo_atm%v(j,ide2,k) < d_zero ) then
+            mo_atm%w(j,ice2,k) = 0.5_rkx*mo_atm%w(j,ici2,k)
+          else
+            mo_atm%w(j,ice2,k) = mo_atm%w(j,ici2,k)
+          end if
+        end do
+        if ( ibltyp == 2 ) then
+          do concurrent ( j = jce1:jce2 )
+            mo_atm%tke(j,ice2,1) = tkemin  ! North boundary
+          end do
+          do concurrent ( j = jce1:jce2, k = 2:kz )
+            if ( mo_atm%v(j,ide2,k) + mo_atm%v(j,ide2,k-1) < d_zero ) then
+              mo_atm%tke(j,ice2,k+1) = tkemin
+            else
+              mo_atm%tke(j,ice2,k+1) = mo_atm%tke(j,ici2,k+1)
+            end if
+          end do
+        end if
+      end if
+
+      if ( ichem == 1 ) then
+        call chem_bdyval(mo_atm%u,mo_atm%v)
+      end if
+
+    else ! NO MOLOCH
+      !
+      ! Fill up the boundary value for xxb variables from xxa variables:
+      ! if this subroutine is called for the first time, this part
+      ! shall be skipped.
+      !
+      if ( rcmtimer%integrating( ) ) then
         !
         ! West boundary
         !
@@ -1718,270 +2002,21 @@ module mod_bdycod
           end if
         end if
       end if
-    end if
-    !
-    ! Compute the boundary values for xxa variables:
-    !
-    ! Set boundary values for p*:
-    ! Set boundary conditions for p*u and p*v:
-    !
-    if ( iboudy == 0 ) then
-      !
-      ! fixed boundary conditions:
-      !
-      if ( idynamic == 1 .or. idynamic == 3 ) then
-        if ( ma%has_bdyleft ) then
-          do concurrent ( i = ici1:ici2 )
-            sfs%psa(jce1,i) = xpsb%b0(jce1,i)
-          end do
-        end if
-        if ( ma%has_bdyright ) then
-          do concurrent ( i = ici1:ici2 )
-            sfs%psa(jce2,i) = xpsb%b0(jce2,i)
-          end do
-        end if
-        if ( ma%has_bdybottom ) then
-          do concurrent ( j = jce1:jce2 )
-            sfs%psa(j,ice1) = xpsb%b0(j,ice1)
-          end do
-        end if
-        if ( ma%has_bdytop ) then
-          do concurrent ( j = jce1:jce2 )
-            sfs%psa(j,ice2) = xpsb%b0(j,ice2)
-          end do
-        end if
-      end if
-      if ( idynamic == 3 ) then
-        if ( ma%has_bdyleft ) then
-          do concurrent ( i = ice1:ice2, k = 1:kz )
-            mo_atm%u(jde1,i,k) = xub%b0(jde1,i,k)
-          end do
-          do concurrent ( i = ide1:ide2, k = 1:kz )
-            mo_atm%v(jce1,i,k) = xvb%b0(jce1,i,k)
-          end do
-        end if
-        if ( ma%has_bdyright ) then
-          do concurrent ( i = ice1:ice2, k = 1:kz )
-            mo_atm%u(jde2,i,k) = xub%b0(jde2,i,k)
-          end do
-          do concurrent ( i = ide1:ide2, k = 1:kz )
-            mo_atm%v(jce2,i,k) = xvb%b0(jce2,i,k)
-          end do
-        end if
-        if ( ma%has_bdybottom ) then
-          do concurrent ( j = jde1:jde2, k = 1:kz )
-            mo_atm%u(j,ice1,k) = xub%b0(j,ice1,k)
-          end do
-          do concurrent ( j = jce1:jce2, k = 1:kz )
-            mo_atm%v(j,ide1,k) = xvb%b0(j,ide1,k)
-          end do
-        end if
-        if ( ma%has_bdytop ) then
-          do concurrent ( j = jde1:jde2, k = 1:kz )
-            mo_atm%u(j,ice2,k) = xub%b0(j,ice2,k)
-          end do
-          do concurrent ( j = jce1:jce2, k = 1:kz )
-            mo_atm%v(j,ide2,k) = xvb%b0(j,ide2,k)
-          end do
-        end if
-      else
-        if ( ma%has_bdyleft ) then
-          do concurrent ( i = idi1:idi2, k = 1:kz )
-            atm1%u(jde1,i,k) = xub%b0(jde1,i,k)
-            atm1%v(jde1,i,k) = xvb%b0(jde1,i,k)
-          end do
-        end if
-        if ( ma%has_bdyright ) then
-          do concurrent ( i = idi1:idi2, k = 1:kz )
-            atm1%u(jde2,i,k) = xub%b0(jde2,i,k)
-            atm1%v(jde2,i,k) = xvb%b0(jde2,i,k)
-          end do
-        end if
-        if ( ma%has_bdybottom ) then
-          do concurrent ( j = jde1:jde2, k = 1:kz )
-            atm1%u(j,ide1,k) = xub%b0(j,ide1,k)
-            atm1%v(j,ide1,k) = xvb%b0(j,ide1,k)
-          end do
-        end if
-        if ( ma%has_bdytop ) then
-          do concurrent ( j = jde1:jde2, k = 1:kz )
-            atm1%u(j,ide2,k) = xub%b0(j,ide2,k)
-            atm1%v(j,ide2,k) = xvb%b0(j,ide2,k)
-          end do
-        end if
-      end if
-    else
-      !
-      ! time-dependent boundary conditions:
-      !
-      if ( idynamic == 1 .or. idynamic == 3 ) then
-        if ( ma%has_bdyleft ) then
-          do concurrent ( i = ici1:ici2 )
-            sfs%psa(jce1,i) = xpsb%b0(jce1,i) + xt*xpsb%bt(jce1,i)
-          end do
-        end if
-        if ( ma%has_bdyright ) then
-          do concurrent ( i = ici1:ici2 )
-            sfs%psa(jce2,i) = xpsb%b0(jce2,i) + xt*xpsb%bt(jce2,i)
-          end do
-        end if
-        if ( ma%has_bdybottom ) then
-          do concurrent ( j = jce1:jce2 )
-            sfs%psa(j,ice1) = xpsb%b0(j,ice1) + xt*xpsb%bt(j,ice1)
-          end do
-        end if
-        if ( ma%has_bdytop ) then
-          do concurrent ( j = jce1:jce2 )
-            sfs%psa(j,ice2) = xpsb%b0(j,ice2) + xt*xpsb%bt(j,ice2)
-          end do
-        end if
-      end if
-      if ( idynamic == 3 ) then
-        if ( ma%has_bdyleft ) then
-          do concurrent ( i = ice1:ice2, k = 1:kz )
-            mo_atm%u(jde1,i,k) = xub%b0(jde1,i,k) + xt*xub%bt(jde1,i,k)
-          end do
-          do concurrent ( i = ide1:ide2, k = 1:kz )
-            mo_atm%v(jce1,i,k) = xvb%b0(jce1,i,k) + xt*xvb%bt(jce1,i,k)
-          end do
-        end if
-        if ( ma%has_bdyright ) then
-          do concurrent ( i = ice1:ice2, k = 1:kz )
-            mo_atm%u(jde2,i,k) = xub%b0(jde2,i,k) + xt*xub%bt(jde2,i,k)
-          end do
-          do concurrent ( i = ide1:ide2, k = 1:kz )
-            mo_atm%v(jce2,i,k) = xvb%b0(jce2,i,k) + xt*xvb%bt(jce2,i,k)
-          end do
-        end if
-        if ( ma%has_bdybottom ) then
-          do concurrent ( j = jde1:jde2, k = 1:kz )
-            mo_atm%u(j,ice1,k) = xub%b0(j,ice1,k) + xt*xub%bt(j,ice1,k)
-          end do
-          do concurrent ( j = jce1:jce2, k = 1:kz )
-            mo_atm%v(j,ide1,k) = xvb%b0(j,ide1,k) + xt*xvb%bt(j,ide1,k)
-          end do
-        end if
-        if ( ma%has_bdytop ) then
-          do concurrent ( j = jde1:jde2, k = 1:kz )
-            mo_atm%u(j,ice2,k) = xub%b0(j,ice2,k) + xt*xub%bt(j,ice2,k)
-          end do
-          do concurrent ( j = jce1:jce2, k = 1:kz )
-            mo_atm%v(j,ide2,k) = xvb%b0(j,ide2,k) + xt*xvb%bt(j,ide2,k)
-          end do
-        end if
-      else
-        if ( ma%has_bdyleft ) then
-          do concurrent ( i = idi1:idi2, k = 1:kz )
-            atm1%u(jde1,i,k) = xub%b0(jde1,i,k) + xt*xub%bt(jde1,i,k)
-            atm1%v(jde1,i,k) = xvb%b0(jde1,i,k) + xt*xvb%bt(jde1,i,k)
-          end do
-        end if
-        if ( ma%has_bdyright ) then
-          do concurrent ( i = idi1:idi2, k = 1:kz )
-            atm1%u(jde2,i,k) = xub%b0(jde2,i,k) + xt*xub%bt(jde2,i,k)
-            atm1%v(jde2,i,k) = xvb%b0(jde2,i,k) + xt*xvb%bt(jde2,i,k)
-          end do
-        end if
-        if ( ma%has_bdybottom ) then
-          do concurrent ( j = jde1:jde2, k = 1:kz )
-            atm1%u(j,ide1,k) = xub%b0(j,ide1,k) + xt*xub%bt(j,ide1,k)
-            atm1%v(j,ide1,k) = xvb%b0(j,ide1,k) + xt*xvb%bt(j,ide1,k)
-          end do
-        end if
-        if ( ma%has_bdytop ) then
-          do concurrent ( j = jde1:jde2, k = 1:kz )
-            atm1%u(j,ide2,k) = xub%b0(j,ide2,k) + xt*xub%bt(j,ide2,k)
-            atm1%v(j,ide2,k) = xvb%b0(j,ide2,k) + xt*xvb%bt(j,ide2,k)
-          end do
-        end if
-      end if
-    end if
 
-    if ( idynamic /= 3 ) call bdyuv(xt)
-
-    !
-    ! Set boundary values for p*t:
-    ! Set boundary values for p*qv:
-    !
-    if ( iboudy == 0 ) then
-      !
-      ! fixed boundary conditions:
-      !
-      if ( idynamic == 3 ) then
+      if ( iboudy == 0 ) then
+        !
+        ! fixed boundary conditions:
+        !
         if ( ma%has_bdyleft ) then
-          do concurrent ( i = ici1:ici2, k = 1:kz )
-            mo_atm%t(jce1,i,k) = xtb%b0(jce1,i,k)
-            mo_atm%tetav(jce1,i,k) = xthb%b0(jce1,i,k)
-            mo_atm%qx(jce1,i,k,iqv) = xqb%b0(jce1,i,k)
-            mo_atm%pai(jce1,i,k) = xpaib%b0(jce1,i,k)
+          if ( idynamic == 1 ) then
+            do concurrent ( i = ici1:ici2 )
+              sfs%psa(jce1,i) = xpsb%b0(jce1,i)
+            end do
+          end if
+          do concurrent ( i = idi1:idi2, k = 1:kz )
+            atm1%u(jde1,i,k) = dub%b0(jde1,i,k)
+            atm1%v(jde1,i,k) = dvb%b0(jde1,i,k)
           end do
-          if ( present_qc ) then
-            do concurrent ( i = ici1:ici2, k = 1:kz )
-              mo_atm%qx(jce1,i,k,iqc) = xlb%b0(jce1,i,k)
-            end do
-          end if
-          if ( present_qi .and. ipptls > 1 ) then
-            do concurrent ( i = ici1:ici2, k = 1:kz )
-              mo_atm%qx(jce1,i,k,iqi) = xib%b0(jce1,i,k)
-            end do
-          end if
-        end if
-        if ( ma%has_bdyright ) then
-          do concurrent ( i = ici1:ici2, k = 1:kz )
-            mo_atm%t(jce2,i,k) = xtb%b0(jce2,i,k)
-            mo_atm%tetav(jce2,i,k) = xthb%b0(jce2,i,k)
-            mo_atm%qx(jce2,i,k,iqv) = xqb%b0(jce2,i,k)
-            mo_atm%pai(jce2,i,k) = xpaib%b0(jce2,i,k)
-          end do
-          if ( present_qc ) then
-            do concurrent ( i = ici1:ici2, k = 1:kz )
-              mo_atm%qx(jce2,i,k,iqc) = xlb%b0(jce2,i,k)
-            end do
-          end if
-          if ( present_qi .and. ipptls > 1 ) then
-            do concurrent ( i = ici1:ici2, k = 1:kz )
-              mo_atm%qx(jce2,i,k,iqi) = xib%b0(jce2,i,k)
-            end do
-          end if
-        end if
-        if ( ma%has_bdybottom ) then
-          do concurrent ( j = jce1:jce2, k = 1:kz )
-            mo_atm%t(j,ice1,k) = xtb%b0(j,ice1,k)
-            mo_atm%tetav(j,ice1,k) = xthb%b0(j,ice1,k)
-            mo_atm%qx(j,ice1,k,iqv) = xqb%b0(j,ice1,k)
-            mo_atm%pai(j,ice1,k) = xpaib%b0(j,ice1,k)
-          end do
-          if ( present_qc ) then
-            do concurrent ( j = jce1:jce2, k = 1:kz )
-              mo_atm%qx(j,ice1,k,iqc) = xlb%b0(j,ice1,k)
-            end do
-          end if
-          if ( present_qi .and. ipptls > 1 ) then
-            do concurrent ( j = jce1:jce2, k = 1:kz )
-              mo_atm%qx(j,ice1,k,iqi) = xib%b0(j,ice1,k)
-            end do
-          end if
-        end if
-        if ( ma%has_bdytop ) then
-          do concurrent ( j = jce1:jce2, k = 1:kz )
-            mo_atm%t(j,ice2,k) = xtb%b0(j,ice2,k)
-            mo_atm%tetav(j,ice2,k) = xthb%b0(j,ice2,k)
-            mo_atm%qx(j,ice2,k,iqv) = xqb%b0(j,ice2,k)
-            mo_atm%pai(j,ice2,k) = xpaib%b0(j,ice2,k)
-          end do
-          if ( present_qc ) then
-            do concurrent ( j = jce1:jce2, k = 1:kz )
-              mo_atm%qx(j,ice2,k,iqc) = xlb%b0(j,ice2,k)
-            end do
-          end if
-          if ( present_qi .and. ipptls > 1 ) then
-            do concurrent ( j = jce1:jce2, k = 1:kz )
-              mo_atm%qx(j,ice2,k,iqi) = xib%b0(j,ice2,k)
-            end do
-          end if
-        end if
-      else
-        if ( ma%has_bdyleft ) then
           do concurrent ( i = ici1:ici2, k = 1:kz )
             atm1%t(jce1,i,k) = xtb%b0(jce1,i,k)
             atm1%qx(jce1,i,k,iqv) = xqb%b0(jce1,i,k)
@@ -2006,6 +2041,15 @@ module mod_bdycod
           end if
         end if
         if ( ma%has_bdyright ) then
+          if ( idynamic == 1 ) then
+            do concurrent ( i = ici1:ici2 )
+              sfs%psa(jce2,i) = xpsb%b0(jce2,i)
+            end do
+          end if
+          do concurrent ( i = idi1:idi2, k = 1:kz )
+            atm1%u(jde2,i,k) = dub%b0(jde2,i,k)
+            atm1%v(jde2,i,k) = dvb%b0(jde2,i,k)
+          end do
           do concurrent ( i = ici1:ici2, k = 1:kz )
             atm1%t(jce2,i,k) = xtb%b0(jce2,i,k)
             atm1%qx(jce2,i,k,iqv) = xqb%b0(jce2,i,k)
@@ -2030,6 +2074,15 @@ module mod_bdycod
           end if
         end if
         if ( ma%has_bdybottom ) then
+          if ( idynamic == 1 ) then
+            do concurrent ( j = jce1:jce2 )
+              sfs%psa(j,ice1) = xpsb%b0(j,ice1)
+            end do
+          end if
+          do concurrent ( j = jde1:jde2, k = 1:kz )
+            atm1%u(j,ide1,k) = dub%b0(j,ide1,k)
+            atm1%v(j,ide1,k) = dvb%b0(j,ide1,k)
+          end do
           do concurrent ( j = jce1:jce2, k = 1:kz )
             atm1%t(j,ice1,k) = xtb%b0(j,ice1,k)
             atm1%qx(j,ice1,k,iqv) = xqb%b0(j,ice1,k)
@@ -2054,6 +2107,15 @@ module mod_bdycod
           end if
         end if
         if ( ma%has_bdytop ) then
+          if (idynamic == 1 ) then
+            do concurrent ( j = jce1:jce2 )
+              sfs%psa(j,ice2) = xpsb%b0(j,ice2)
+            end do
+          end if
+          do concurrent ( j = jde1:jde2, k = 1:kz )
+            atm1%u(j,ide2,k) = dub%b0(j,ide2,k)
+            atm1%v(j,ide2,k) = dvb%b0(j,ide2,k)
+          end do
           do concurrent ( j = jce1:jce2, k = 1:kz )
             atm1%t(j,ice2,k) = xtb%b0(j,ice2,k)
             atm1%qx(j,ice2,k,iqv) = xqb%b0(j,ice2,k)
@@ -2077,106 +2139,42 @@ module mod_bdycod
             end do
           end if
         end if
-      end if
-    else
-      !
-      ! time-dependent boundary conditions:
-      !
-      if ( idynamic == 3 ) then
-        if ( ma%has_bdyleft ) then
-          do concurrent ( i = ici1:ici2, k = 1:kz )
-            mo_atm%t(jce1,i,k) = xtb%b0(jce1,i,k) + xt*xtb%bt(jce1,i,k)
-            mo_atm%tetav(jce1,i,k) = xthb%b0(jce1,i,k) + xt*xthb%bt(jce1,i,k)
-            mo_atm%qx(jce1,i,k,iqv) = xqb%b0(jce1,i,k) + xt*xqb%bt(jce1,i,k)
-            mo_atm%pai(jce1,i,k) = xpaib%b0(jce1,i,k) + xt*xpaib%bt(jce1,i,k)
-          end do
-          if ( present_qc ) then
-            do concurrent ( i = ici1:ici2, k = 1:kz )
-              mo_atm%qx(jce1,i,k,iqc) = xlb%b0(jce1,i,k) + xt*xlb%bt(jce1,i,k)
-            end do
-          end if
-          if ( present_qi .and. ipptls > 1 ) then
-            do concurrent ( i = ici1:ici2, k = 1:kz )
-              mo_atm%qx(jce1,i,k,iqi) = xib%b0(jce1,i,k) + xt*xib%bt(jce1,i,k)
-            end do
-          end if
-        end if
-        if ( ma%has_bdyright ) then
-          do concurrent ( i = ici1:ici2, k = 1:kz )
-            mo_atm%t(jce2,i,k) = xtb%b0(jce2,i,k) + xt*xtb%bt(jce2,i,k)
-            mo_atm%tetav(jce2,i,k) = xthb%b0(jce2,i,k) + xt*xthb%bt(jce2,i,k)
-            mo_atm%qx(jce2,i,k,iqv) = xqb%b0(jce2,i,k) + xt*xqb%bt(jce2,i,k)
-            mo_atm%pai(jce2,i,k) = xpaib%b0(jce2,i,k) + xt*xpaib%bt(jce2,i,k)
-          end do
-          if ( present_qc ) then
-            do concurrent ( i = ici1:ici2, k = 1:kz )
-              mo_atm%qx(jce2,i,k,iqc) = xlb%b0(jce2,i,k) + xt*xlb%bt(jce2,i,k)
-            end do
-          end if
-          if ( present_qi .and. ipptls > 1 ) then
-            do concurrent ( i = ici1:ici2, k = 1:kz )
-              mo_atm%qx(jce2,i,k,iqi) = xib%b0(jce2,i,k) + xt*xib%bt(jce2,i,k)
-            end do
-          end if
-        end if
-        if ( ma%has_bdybottom ) then
-          do concurrent ( j = jce1:jce2, k = 1:kz )
-            mo_atm%t(j,ice1,k) = xtb%b0(j,ice1,k) + xt*xtb%bt(j,ice1,k)
-            mo_atm%tetav(j,ice1,k) = xthb%b0(j,ice1,k) + xt*xthb%bt(j,ice1,k)
-            mo_atm%qx(j,ice1,k,iqv) = xqb%b0(j,ice1,k) + xt*xqb%bt(j,ice1,k)
-            mo_atm%pai(j,ice1,k) = xpaib%b0(j,ice1,k) + xt*xpaib%bt(j,ice1,k)
-          end do
-          if ( present_qc ) then
-            do concurrent ( j = jce1:jce2, k = 1:kz )
-              mo_atm%qx(j,ice1,k,iqc) = xlb%b0(j,ice1,k) + xt*xlb%bt(j,ice1,k)
-            end do
-          end if
-          if ( present_qi .and. ipptls > 1 ) then
-            do concurrent ( j = jce1:jce2, k = 1:kz )
-              mo_atm%qx(j,ice1,k,iqi) = xib%b0(j,ice1,k) + xt*xib%bt(j,ice1,k)
-            end do
-          end if
-        end if
-        if ( ma%has_bdytop ) then
-          do concurrent ( j = jce1:jce2, k = 1:kz )
-            mo_atm%t(j,ice2,k) = xtb%b0(j,ice2,k) + xt*xtb%bt(j,ice2,k)
-            mo_atm%tetav(j,ice2,k) = xthb%b0(j,ice2,k) + xt*xthb%bt(j,ice2,k)
-            mo_atm%qx(j,ice2,k,iqv) = xqb%b0(j,ice2,k) + xt*xqb%bt(j,ice2,k)
-            mo_atm%pai(j,ice2,k) = xpaib%b0(j,ice2,k) + xt*xpaib%bt(j,ice2,k)
-          end do
-          if ( present_qc ) then
-            do concurrent ( j = jce1:jce2, k = 1:kz )
-              mo_atm%qx(j,ice2,k,iqc) = xlb%b0(j,ice2,k) + xt*xlb%bt(j,ice2,k)
-            end do
-          end if
-          if ( present_qi .and. ipptls > 1 ) then
-            do concurrent ( j = jce1:jce2, k = 1:kz )
-              mo_atm%qx(j,ice2,k,iqi) = xib%b0(j,ice2,k) + xt*xib%bt(j,ice2,k)
-            end do
-          end if
-        end if
       else
+        !
+        ! time-dependent boundary conditions:
+        ! Set boundary values for p*:
+        ! Set boundary conditions for p*u and p*v:
+        !
         if ( ma%has_bdyleft ) then
+          if ( idynamic == 1 ) then
+            do concurrent ( i = ici1:ici2 )
+              sfs%psa(jce1,i) = x0*xpsb%b0(jce1,i) + x1*xpsb%b1(jce1,i)
+            end do
+          end if
+          do concurrent ( i = idi1:idi2, k = 1:kz )
+            atm1%u(jde1,i,k) = x0*dub%b0(jde1,i,k) + x1*dub%b1(jde1,i,k)
+            atm1%v(jde1,i,k) = x0*dvb%b0(jde1,i,k) + x1*dvb%b1(jde1,i,k)
+          end do
           do concurrent ( i = ici1:ici2, k = 1:kz )
-            atm1%t(jce1,i,k)      = xtb%b0(jce1,i,k) + xt*xtb%bt(jce1,i,k)
-            atm1%qx(jce1,i,k,iqv) = xqb%b0(jce1,i,k) + xt*xqb%bt(jce1,i,k)
+            atm1%t(jce1,i,k)      = x0*xtb%b0(jce1,i,k)+x1*xtb%b1(jce1,i,k)
+            atm1%qx(jce1,i,k,iqv) = x0*xqb%b0(jce1,i,k)+x1*xqb%b1(jce1,i,k)
           end do
           if ( present_qc ) then
             do concurrent ( i = ici1:ici2, k = 1:kz )
-              atm1%qx(jce1,i,k,iqc) = xlb%b0(jce1,i,k) + xt*xlb%bt(jce1,i,k)
+              atm1%qx(jce1,i,k,iqc) = x0*xlb%b0(jce1,i,k)+x1*xlb%b1(jce1,i,k)
             end do
           end if
           if ( present_qi .and. ipptls > 1 ) then
             do concurrent ( i = ici1:ici2, k = 1:kz )
-              atm1%qx(jce1,i,k,iqi) = xib%b0(jce1,i,k) + xt*xib%bt(jce1,i,k)
+              atm1%qx(jce1,i,k,iqi) = x0*xib%b0(jce1,i,k)+x1*xib%b1(jce1,i,k)
             end do
           end if
           if ( idynamic == 2 ) then
             do concurrent ( i = ici1:ici2, k = 1:kz )
-              atm1%pp(jce1,i,k) = xppb%b0(jce1,i,k) + xt*xppb%bt(jce1,i,k)
+              atm1%pp(jce1,i,k) = x0*xppb%b0(jce1,i,k)+x1*xppb%b1(jce1,i,k)
             end do
             do concurrent ( i = ici1:ici2, k = 2:kzp1 )
-              atm1%w(jce1,i,k) = xwwb%b0(jce1,i,k) + xt*xwwb%bt(jce1,i,k)
+              atm1%w(jce1,i,k) = x0*xwwb%b0(jce1,i,k)+x1*xwwb%b1(jce1,i,k)
             end do
             do concurrent ( i = ici1:ici2 )
               atm1%w(jce1,i,1) = atm1%w(jci1,i,1)
@@ -2184,26 +2182,35 @@ module mod_bdycod
           end if
         end if
         if ( ma%has_bdyright ) then
+          if ( idynamic == 1 ) then
+            do concurrent ( i = ici1:ici2 )
+              sfs%psa(jce2,i) = x0*xpsb%b0(jce2,i) + x1*xpsb%b1(jce2,i)
+            end do
+          end if
+          do concurrent ( i = idi1:idi2, k = 1:kz )
+            atm1%u(jde2,i,k) = x0*dub%b0(jde2,i,k) + x1*dub%b1(jde2,i,k)
+            atm1%v(jde2,i,k) = x0*dvb%b0(jde2,i,k) + x1*dvb%b1(jde2,i,k)
+          end do
           do concurrent ( i = ici1:ici2, k = 1:kz )
-            atm1%t(jce2,i,k)      = xtb%b0(jce2,i,k) + xt*xtb%bt(jce2,i,k)
-            atm1%qx(jce2,i,k,iqv) = xqb%b0(jce2,i,k) + xt*xqb%bt(jce2,i,k)
+            atm1%t(jce2,i,k)      = x0*xtb%b0(jce2,i,k)+x1*xtb%b1(jce2,i,k)
+            atm1%qx(jce2,i,k,iqv) = x0*xqb%b0(jce2,i,k)+x1*xqb%b1(jce2,i,k)
           end do
           if ( present_qc ) then
             do concurrent ( i = ici1:ici2, k = 1:kz )
-              atm1%qx(jce2,i,k,iqc) = xlb%b0(jce2,i,k) + xt*xlb%bt(jce2,i,k)
+              atm1%qx(jce2,i,k,iqc) = x0*xlb%b0(jce2,i,k)+x1*xlb%b1(jce2,i,k)
             end do
           end if
           if ( present_qi .and. ipptls > 1 ) then
             do concurrent ( i = ici1:ici2, k = 1:kz )
-              atm1%qx(jce2,i,k,iqi) = xib%b0(jce2,i,k) + xt*xib%bt(jce2,i,k)
+              atm1%qx(jce2,i,k,iqi) = x0*xib%b0(jce2,i,k)+x1*xib%b1(jce2,i,k)
             end do
           end if
           if ( idynamic == 2 ) then
             do concurrent ( i = ici1:ici2, k = 1:kz )
-              atm1%pp(jce2,i,k) = xppb%b0(jce2,i,k) + xt*xppb%bt(jce2,i,k)
+              atm1%pp(jce2,i,k) = x0*xppb%b0(jce2,i,k)+x1*xppb%b1(jce2,i,k)
             end do
             do concurrent ( i = ici1:ici2, k = 2:kzp1 )
-              atm1%w(jce2,i,k) = xwwb%b0(jce2,i,k) + xt*xwwb%bt(jce2,i,k)
+              atm1%w(jce2,i,k) = x0*xwwb%b0(jce2,i,k)+x1*xwwb%b1(jce2,i,k)
             end do
             do concurrent ( i = ici1:ici2 )
               atm1%w(jce2,i,1) = atm1%w(jci2,i,1)
@@ -2211,26 +2218,35 @@ module mod_bdycod
           end if
         end if
         if ( ma%has_bdybottom ) then
+          if ( idynamic == 1 ) then
+            do concurrent ( j = jce1:jce2 )
+              sfs%psa(j,ice1) = x0*xpsb%b0(j,ice1) + x1*xpsb%b1(j,ice1)
+            end do
+          end if
+          do concurrent ( j = jde1:jde2, k = 1:kz )
+            atm1%u(j,ide1,k) = x0*dub%b0(j,ide1,k) + x1*dub%b1(j,ide1,k)
+            atm1%v(j,ide1,k) = x0*dvb%b0(j,ide1,k) + x1*dvb%b1(j,ide1,k)
+          end do
           do concurrent ( j = jce1:jce2, k = 1:kz )
-            atm1%t(j,ice1,k)      = xtb%b0(j,ice1,k) + xt*xtb%bt(j,ice1,k)
-            atm1%qx(j,ice1,k,iqv) = xqb%b0(j,ice1,k) + xt*xqb%bt(j,ice1,k)
+            atm1%t(j,ice1,k)      = x0*xtb%b0(j,ice1,k)+x1*xtb%b1(j,ice1,k)
+            atm1%qx(j,ice1,k,iqv) = x0*xqb%b0(j,ice1,k)+x1*xqb%b1(j,ice1,k)
           end do
           if ( present_qc ) then
             do concurrent ( j = jce1:jce2, k = 1:kz )
-              atm1%qx(j,ice1,k,iqc) = xlb%b0(j,ice1,k) + xt*xlb%bt(j,ice1,k)
+              atm1%qx(j,ice1,k,iqc) = x0*xlb%b0(j,ice1,k)+x1*xlb%b1(j,ice1,k)
             end do
           end if
           if ( present_qi .and. ipptls > 1 ) then
             do concurrent ( j = jce1:jce2, k = 1:kz )
-              atm1%qx(j,ice1,k,iqi) = xib%b0(j,ice1,k) + xt*xib%bt(j,ice1,k)
+              atm1%qx(j,ice1,k,iqi) = x0*xib%b0(j,ice1,k)+x1*xib%b1(j,ice1,k)
             end do
           end if
           if ( idynamic == 2 ) then
             do concurrent ( j = jce1:jce2, k = 1:kz )
-              atm1%pp(j,ice1,k) = xppb%b0(j,ice1,k) + xt*xppb%bt(j,ice1,k)
+              atm1%pp(j,ice1,k) = x0*xppb%b0(j,ice1,k)+x1*xppb%b1(j,ice1,k)
             end do
             do concurrent ( j = jce1:jce2, k = 2:kzp1 )
-              atm1%w(j,ice1,k) = xwwb%b0(j,ice1,k) + xt*xwwb%bt(j,ice1,k)
+              atm1%w(j,ice1,k) = x0*xwwb%b0(j,ice1,k)+x1*xwwb%b1(j,ice1,k)
             end do
             do concurrent ( j = jce1:jce2 )
               atm1%w(j,ice1,1) = atm1%w(j,ici1,1)
@@ -2238,26 +2254,35 @@ module mod_bdycod
           end if
         end if
         if ( ma%has_bdytop ) then
+          if ( idynamic == 1 ) then
+            do concurrent ( j = jce1:jce2 )
+              sfs%psa(j,ice2) = x0*xpsb%b0(j,ice2) + x1*xpsb%b1(j,ice2)
+            end do
+          end if
+          do concurrent ( j = jde1:jde2, k = 1:kz )
+            atm1%u(j,ide2,k) = x0*dub%b0(j,ide2,k) + x1*dub%b1(j,ide2,k)
+            atm1%v(j,ide2,k) = x0*dvb%b0(j,ide2,k) + x1*dvb%b1(j,ide2,k)
+          end do
           do concurrent ( j = jce1:jce2, k = 1:kz )
-            atm1%t(j,ice2,k)      = xtb%b0(j,ice2,k) + xt*xtb%bt(j,ice2,k)
-            atm1%qx(j,ice2,k,iqv) = xqb%b0(j,ice2,k) + xt*xqb%bt(j,ice2,k)
+            atm1%t(j,ice2,k)      = x0*xtb%b0(j,ice2,k)+x1*xtb%b1(j,ice2,k)
+            atm1%qx(j,ice2,k,iqv) = x0*xqb%b0(j,ice2,k)+x1*xqb%b1(j,ice2,k)
           end do
           if ( present_qc ) then
             do concurrent ( j = jce1:jce2, k = 1:kz )
-              atm1%qx(j,ice2,k,iqc) = xlb%b0(j,ice2,k) + xt*xlb%bt(j,ice2,k)
+              atm1%qx(j,ice2,k,iqc) = x0*xlb%b0(j,ice2,k)+x1*xlb%b1(j,ice2,k)
             end do
           end if
           if ( present_qi .and. ipptls > 1 ) then
             do concurrent ( j = jce1:jce2, k = 1:kz )
-              atm1%qx(j,ice2,k,iqi) = xib%b0(j,ice2,k) + xt*xib%bt(j,ice2,k)
+              atm1%qx(j,ice2,k,iqi) = x0*xib%b0(j,ice2,k)+x1*xib%b1(j,ice2,k)
             end do
           end if
           if ( idynamic == 2 ) then
             do concurrent ( j = jce1:jce2, k = 1:kz )
-              atm1%pp(j,ice2,k) = xppb%b0(j,ice2,k) + xt*xppb%bt(j,ice2,k)
+              atm1%pp(j,ice2,k) = x0*xppb%b0(j,ice2,k)+x1*xppb%b1(j,ice2,k)
             end do
             do concurrent ( j = jce1:jce2, k = 2:kzp1 )
-               atm1%w(j,ice2,k) = xwwb%b0(j,ice2,k) + xt*xwwb%bt(j,ice2,k)
+               atm1%w(j,ice2,k) = x0*xwwb%b0(j,ice2,k)+x1*xwwb%b1(j,ice2,k)
             end do
             do concurrent ( j = jce1:jce2 )
               atm1%w(j,ice2,1) = atm1%w(j,ici2,1)
@@ -2265,85 +2290,12 @@ module mod_bdycod
           end if
         end if
       end if
-    end if
 
-    do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-      ! Update temperatures over ocean water only
-      if ( mddom%ldmsk(j,i) /= 0 ) cycle
-      ! Skip lake points if lake model active
-      if ( lakemod == 1 .and. islake(mddom%lndcat(j,i)) ) cycle
-      ! Do not update if coupling and ocean active here
-      if ( iocncpl == 1 .or. iwavcpl == 1 ) then
-        if ( cplmsk(j,i) /= 0 ) cycle
-      end if
-      ! FAB do not update if slaboc / adjust or restore run
-      if ( islab_ocean == 1 ) cycle
-      sfs%tg(j,i) = xtsb%b0(j,i) + xt*xtsb%bt(j,i)
-    end do
+      call bdyuv(x0,x1)
 
-    if ( iboudy == 3 .or. iboudy == 4 ) then
-      !
-      ! determine QV boundary values depends on inflow/outflow:
-      !
-      if ( idynamic == 3 ) then
-        if ( ma%has_bdyleft ) then
-          do concurrent ( i = ici1:ici2, k = 1:kz )
-            qext = mo_atm%qx(jce1,i,k,iqv)
-            qint = mo_atm%qx(jci1,i,k,iqv)
-            windavg = mo_atm%u(jde1,i,k) + mo_atm%u(jdi1,i,k)
-            if ( windavg > d_zero ) then
-              mo_atm%qx(jce1,i,k,iqv) = qext
-            else
-              mo_atm%qx(jce1,i,k,iqv) = qint
-            end if
-          end do
-        end if
+      if ( iboudy == 3 .or. iboudy == 4 ) then
         !
-        ! east boundary:
-        !
-        if ( ma%has_bdyright ) then
-          do concurrent ( i = ici1:ici2, k = 1:kz )
-            qext = mo_atm%qx(jce2,i,k,iqv)
-            qint = mo_atm%qx(jci2,i,k,iqv)
-            windavg = mo_atm%u(jde2,i,k) + mo_atm%u(jdi2,i,k)
-            if ( windavg < d_zero ) then
-              mo_atm%qx(jce2,i,k,iqv) = qext
-            else
-              mo_atm%qx(jce2,i,k,iqv) = qint
-            end if
-          end do
-        end if
-        !
-        ! south boundary:
-        !
-        if ( ma%has_bdybottom ) then
-          do concurrent ( j = jce1:jce2, k = 1:kz )
-            qext = mo_atm%qx(j,ice1,k,iqv)
-            qint = mo_atm%qx(j,ici1,k,iqv)
-            windavg = mo_atm%v(j,ide1,k) + mo_atm%v(j,idi1,k)
-            if ( windavg > d_zero ) then
-              mo_atm%qx(j,ice1,k,iqv) = qext
-            else
-              mo_atm%qx(j,ice1,k,iqv) = qint
-            end if
-          end do
-        end if
-        !
-        ! north boundary:
-        !
-        if ( ma%has_bdytop ) then
-          do concurrent ( j = jce1:jce2, k = 1:kz )
-            qext = mo_atm%qx(j,ice2,k,iqv)
-            qint = mo_atm%qx(j,ici2,k,iqv)
-            windavg = mo_atm%v(j,ide2,k) + mo_atm%v(j,idi2,k)
-            if ( windavg < d_zero ) then
-              mo_atm%qx(j,ice2,k,iqv) = qext
-            else
-              mo_atm%qx(j,ice2,k,iqv) = qint
-            end if
-          end do
-        end if
-      else
+        ! determine QV boundary values depends on inflow/outflow:
         !
         ! west boundary:
         !
@@ -2406,128 +2358,7 @@ module mod_bdycod
           end do
         end if
       end if
-    end if
 
-    ! set boundary values for p*qx
-    ! *** note ***
-    ! for large domain, we assume the boundary tendencies are not available.
-    !
-    ! if the boundary values and tendencies are not available,
-    ! determine boundary values depends on inflow/outflow:
-    ! inflow  : set it equal to zero.
-    ! outflow : get from interior point.
-    ! west boundary:
-    if ( idynamic == 3 ) then
-      if ( bdyflow ) then
-        if ( ma%has_bdyleft ) then
-          do concurrent ( i = ici1:ici2, k = 1:kz, n = iqfrst:nqx )
-            if ( present_qc .and. n == iqc ) cycle
-            if ( present_qi .and. n == iqi ) cycle
-            qxint = max(mo_atm%qx(jci1,i,k,n),d_zero)
-            windavg = (mo_atm%u(jde1,i,k) + mo_atm%u(jdi1,i,k))
-            if ( windavg > d_zero ) then
-              mo_atm%qx(jce1,i,k,n) = qxbval(n)
-            else
-              mo_atm%qx(jce1,i,k,n) = qxint
-            end if
-          end do
-        end if
-        !
-        ! east boundary:
-        !
-        if ( ma%has_bdyright ) then
-          do concurrent ( i = ici1:ici2, k = 1:kz, n = iqfrst:nqx )
-            if ( present_qc .and. n == iqc ) cycle
-            if ( present_qi .and. n == iqi ) cycle
-            qxint = max(mo_atm%qx(jci2,i,k,n),d_zero)
-            windavg = (mo_atm%u(jde2,i,k) + mo_atm%u(jdi2,i,k))
-            if ( windavg < d_zero ) then
-              mo_atm%qx(jce2,i,k,n) = qxbval(n)
-            else
-              mo_atm%qx(jce2,i,k,n) = qxint
-            end if
-          end do
-        end if
-        !
-        ! south boundary:
-        !
-        if ( ma%has_bdybottom ) then
-          do concurrent ( j = jce1:jce2, k = 1:kz, n = iqfrst:nqx )
-            if ( present_qc .and. n == iqc ) cycle
-            if ( present_qi .and. n == iqi ) cycle
-            qxint = max(mo_atm%qx(j,ici1,k,n),d_zero)
-            windavg = (mo_atm%v(j,ide1,k) + mo_atm%v(j,idi1,k))
-            if ( windavg > d_zero ) then
-              mo_atm%qx(j,ice1,k,n) = qxbval(n)
-            else
-              mo_atm%qx(j,ice1,k,n) = qxint
-            end if
-          end do
-        end if
-        !
-        ! north boundary:
-        !
-        if ( ma%has_bdytop ) then
-          do concurrent ( j = jce1:jce2, k = 1:kz, n = iqfrst:nqx )
-            if ( present_qc .and. n == iqc ) cycle
-            if ( present_qi .and. n == iqi ) cycle
-            qxint = max(mo_atm%qx(j,ici2,k,n),d_zero)
-            windavg = (mo_atm%v(j,ide2,k) + mo_atm%v(j,idi2,k))
-            if ( windavg < d_zero ) then
-              mo_atm%qx(j,ice2,k,n) = qxbval(n)
-            else
-              mo_atm%qx(j,ice2,k,n) = qxint
-            end if
-          end do
-        end if
-      else
-        if ( ma%has_bdyleft ) then
-          do concurrent ( i = ici1:ici2, k = 1:kz, n = iqfrst:nqx )
-            if ( present_qc .and. n == iqc ) cycle
-            if ( present_qi .and. n == iqi ) cycle
-            qxint = mo_atm%qx(jci1,i,k,n)
-            qrat  = mo_atm%qx(jce1,i,k,iqv)/mo_atm%qx(jci1,i,k,iqv)
-            mo_atm%qx(jce1,i,k,n) = qxint*qrat
-          end do
-        end if
-        !
-        ! east boundary:
-        !
-        if ( ma%has_bdyright ) then
-          do concurrent ( i = ici1:ici2, k = 1:kz, n = iqfrst:nqx )
-            if ( present_qc .and. n == iqc ) cycle
-            if ( present_qi .and. n == iqi ) cycle
-            qxint = mo_atm%qx(jci2,i,k,n)
-            qrat  = mo_atm%qx(jce2,i,k,iqv)/mo_atm%qx(jci2,i,k,iqv)
-            mo_atm%qx(jce2,i,k,n) = qxint*qrat
-          end do
-        end if
-        !
-        ! south boundary:
-        !
-        if ( ma%has_bdybottom ) then
-          do concurrent ( j = jce1:jce2, k = 1:kz, n = iqfrst:nqx )
-            if ( present_qc .and. n == iqc ) cycle
-            if ( present_qi .and. n == iqi ) cycle
-            qxint = mo_atm%qx(j,ici1,k,n)
-            qrat  = mo_atm%qx(j,ice1,k,iqv)/mo_atm%qx(j,ici1,k,iqv)
-            mo_atm%qx(j,ice1,k,n) = qxint*qrat
-          end do
-        end if
-        !
-        ! north boundary:
-        !
-        if ( ma%has_bdytop ) then
-          do concurrent ( j = jce1:jce2, k = 1:kz, n = iqfrst:nqx )
-            if ( present_qc .and. n == iqc ) cycle
-            if ( present_qi .and. n == iqi ) cycle
-            qxint = mo_atm%qx(j,ici2,k,n)
-            qrat  = mo_atm%qx(j,ice2,k,iqv)/mo_atm%qx(j,ici2,k,iqv)
-            mo_atm%qx(j,ice2,k,n) = qxint*qrat
-          end do
-        end if
-      end if
-    else
       if ( bdyflow ) then
         if ( ma%has_bdyleft ) then
           do n = iqfrst, nqx
@@ -2537,7 +2368,7 @@ module mod_bdycod
               qxint = atm1%qx(jci1,i,k,n)
               windavg = wue(i,k) + wue(i+1,k) + wui(i,k) + wui(i+1,k)
               if ( windavg > d_zero ) then
-                atm1%qx(jce1,i,k,n) = qxbval(n)*sfs%psa(jce1,i)
+                atm1%qx(jce1,i,k,n) = qxzeroval(n)*sfs%psa(jce1,i)
               else
                 atm1%qx(jce1,i,k,n) = qxint
               end if
@@ -2555,7 +2386,7 @@ module mod_bdycod
               qxint = atm1%qx(jci2,i,k,n)
               windavg = eue(i,k) + eue(i+1,k) + eui(i,k) + eui(i+1,k)
               if ( windavg < d_zero ) then
-                atm1%qx(jce2,i,k,n) = qxbval(n)**sfs%psa(jce2,i)
+                atm1%qx(jce2,i,k,n) = qxzeroval(n)**sfs%psa(jce2,i)
               else
                 atm1%qx(jce2,i,k,n) = qxint
               end if
@@ -2573,7 +2404,7 @@ module mod_bdycod
               qxint = atm1%qx(j,ici1,k,n)
               windavg = sve(j,k) + sve(j+1,k) + svi(j,k) + svi(j+1,k)
               if ( windavg > d_zero ) then
-                atm1%qx(j,ice1,k,n) = qxbval(n)*sfs%psa(j,ice1)
+                atm1%qx(j,ice1,k,n) = qxzeroval(n)*sfs%psa(j,ice1)
               else
                 atm1%qx(j,ice1,k,n) = qxint
               end if
@@ -2591,7 +2422,7 @@ module mod_bdycod
               qxint = atm1%qx(j,ici2,k,n)
               windavg = nve(j,k) + nve(j+1,k) + nvi(j,k) + nvi(j+1,k)
               if ( windavg < d_zero ) then
-                atm1%qx(j,ice2,k,n) = qxbval(n)*sfs%psa(j,ice2)
+                atm1%qx(j,ice2,k,n) = qxzeroval(n)*sfs%psa(j,ice2)
               else
                 atm1%qx(j,ice2,k,n) = qxint
               end if
@@ -2653,22 +2484,31 @@ module mod_bdycod
           end do
         end if
       end if
-    end if
-
-    if ( ibltyp == 2 ) then
-      if ( idynamic == 3 ) then
+      if ( ibltyp == 2 ) then
         if ( rcmtimer%start( ) ) then
           if ( ma%has_bdyleft ) then
-            mo_atm%tke(jce1,:,:) = tkemin ! East boundary
+            do concurrent ( i = ici1:ici2, k = 1:kzp1 )
+              atm1%tke(jce1,i,k) = tkemin ! East boundary
+              atm2%tke(jce1,i,k) = tkemin ! East boundary
+            end do
           end if
           if ( ma%has_bdyright ) then
-            mo_atm%tke(jce2,:,:) = tkemin ! West boundary
+            do concurrent ( i = ici1:ici2, k = 1:kzp1 )
+              atm1%tke(jce2,i,k) = tkemin ! West boundary
+              atm2%tke(jce2,i,k) = tkemin ! West boundary
+            end do
           end if
           if ( ma%has_bdytop ) then
-            mo_atm%tke(:,ice2,:) = tkemin  ! North boundary
+            do concurrent ( j = jce1:jce2, k = 1:kzp1 )
+              atm1%tke(j,ice2,k) = tkemin  ! North boundary
+              atm2%tke(j,ice2,k) = tkemin  ! North boundary
+            end do
           end if
           if ( ma%has_bdybottom ) then
-            mo_atm%tke(:,ice1,:) = tkemin  ! South boundary
+            do concurrent ( j = jce1:jce2, k = 1:kzp1 )
+              atm1%tke(j,ice1,k) = tkemin  ! South boundary
+              atm2%tke(j,ice1,k) = tkemin  ! South boundary
+            end do
           end if
         else
           ! if the boundary values and tendencies are not available,
@@ -2680,137 +2520,11 @@ module mod_bdycod
           !
           if ( bdyflow ) then
             if ( ma%has_bdyleft ) then
-              do concurrent ( i = ice1:ice2 )
-                mo_atm%tke(jce1,i,1) = tkemin ! West boundary
+              do concurrent ( i = ici1:ici2 )
+                atm1%tke(jce1,i,1) = tkemin ! West boundary
+                atm2%tke(jce1,i,1) = tkemin ! West boundary
               end do
-              do concurrent ( i = ice1:ice2, k = 2:kz )
-                tkeint = mo_atm%tke(jci1,i,k+1)
-                windavg = mo_atm%u(jde1,i,k) + mo_atm%u(jdi1,i,k) + &
-                          mo_atm%u(jde1,i,k-1) + mo_atm%u(jdi1,i,k-1)
-                if ( windavg > d_zero ) then
-                  mo_atm%tke(jce1,i,k+1) = tkemin
-                else
-                  mo_atm%tke(jce1,i,k+1) = tkeint
-                end if
-              end do
-            end if
-            !
-            ! east boundary:
-            !
-            if ( ma%has_bdyright ) then
-              do concurrent ( i = ice1:ice2 )
-                mo_atm%tke(jce2,i,1) = tkemin ! East boundary
-              end do
-              do concurrent ( i = ice1:ice2, k = 2:kz )
-                tkeint = mo_atm%tke(jci2,i,k+1)
-                windavg = mo_atm%u(jde2,i,k) + mo_atm%u(jdi2,i,k) + &
-                          mo_atm%u(jde2,i,k-1) + mo_atm%u(jdi2,i,k-1)
-                if ( windavg < d_zero ) then
-                  mo_atm%tke(jce2,i,k+1) = tkemin
-                else
-                  mo_atm%tke(jce2,i,k+1) = tkeint
-                end if
-              end do
-            end if
-            !
-            ! south boundary:
-            !
-            if ( ma%has_bdybottom ) then
-              do concurrent ( j = jci1:jci2 )
-                mo_atm%tke(j,ice1,1) = tkemin  ! South boundary
-              end do
-              do concurrent ( j = jci1:jci2, k = 2:kz )
-                tkeint = mo_atm%tke(j,ici1,k+1)
-                windavg = mo_atm%v(j,ide1,k) + mo_atm%v(j,idi1,k) + &
-                          mo_atm%v(j,ide1,k-1) + mo_atm%v(j,idi1,k-1)
-                if ( windavg > d_zero ) then
-                  mo_atm%tke(j,ice1,k+1) = tkemin
-                else
-                  mo_atm%tke(j,ice1,k+1) = tkeint
-                end if
-              end do
-            end if
-            !
-            ! north boundary:
-            !
-            if ( ma%has_bdytop ) then
-              do concurrent ( j = jci1:jci2 )
-                mo_atm%tke(j,ice2,1) = tkemin  ! North boundary
-              end do
-              do concurrent ( j = jci1:jci2, k = 2:kz )
-                tkeint = mo_atm%tke(j,ici2,k+1)
-                windavg = mo_atm%v(j,ide2,k) + mo_atm%v(j,idi2,k) + &
-                          mo_atm%v(j,ide2,k-1) + mo_atm%v(j,idi2,k-1)
-                if ( windavg < d_zero ) then
-                  mo_atm%tke(j,ice2,k+1) = tkemin
-                else
-                  mo_atm%tke(j,ice2,k+1) = tkeint
-                end if
-              end do
-            end if
-          else
-            if ( ma%has_bdyleft ) then
-              do concurrent ( i = ice1:ice2, k = 1:kzp1 )
-                mo_atm%tke(jce1,i,k) = mo_atm%tke(jci1,i,k)
-              end do
-            end if
-            !
-            ! east boundary:
-            !
-            if ( ma%has_bdyright ) then
-              do concurrent ( i = ice1:ice2, k = 1:kzp1 )
-                mo_atm%tke(jce2,i,k) = mo_atm%tke(jci2,i,k)
-              end do
-            end if
-            !
-            ! south boundary:
-            !
-            if ( ma%has_bdybottom ) then
-              do concurrent ( j = jci1:jci2, k = 1:kzp1 )
-                mo_atm%tke(j,ice1,k) = mo_atm%tke(j,ici1,k)
-              end do
-            end if
-            !
-            ! north boundary:
-            !
-            if ( ma%has_bdytop ) then
-              do concurrent ( j = jci1:jci2, k = 1:kzp1 )
-                mo_atm%tke(j,ice2,k) = mo_atm%tke(j,ici2,k)
-              end do
-            end if
-          end if
-        end if
-      else
-        if ( rcmtimer%start( ) ) then
-          if ( ma%has_bdyleft ) then
-            atm1%tke(jce1,:,:) = tkemin ! East boundary
-            atm2%tke(jce1,:,:) = tkemin ! East boundary
-          end if
-          if ( ma%has_bdyright ) then
-            atm1%tke(jce2,:,:) = tkemin ! West boundary
-            atm2%tke(jce2,:,:) = tkemin ! West boundary
-          end if
-          if ( ma%has_bdytop ) then
-            atm1%tke(:,ice2,:) = tkemin  ! North boundary
-            atm2%tke(:,ice2,:) = tkemin  ! North boundary
-          end if
-          if ( ma%has_bdybottom ) then
-            atm1%tke(:,ice1,:) = tkemin  ! South boundary
-            atm2%tke(:,ice1,:) = tkemin  ! South boundary
-          end if
-        else
-          ! if the boundary values and tendencies are not available,
-          ! determine boundary values depends on inflow/outflow:
-          ! inflow  : set it equal to zero.
-          ! outflow : get from interior point.
-          !
-          ! west boundary:
-          !
-          if ( bdyflow ) then
-            if ( ma%has_bdyleft ) then
-              atm1%tke(jce1,:,1) = tkemin ! West boundary
-              atm2%tke(jce1,:,1) = tkemin ! West boundary
-              do concurrent ( i = ice1:ice2, k = 2:kz )
+              do concurrent ( i = ici1:ici2, k = 2:kz )
                 tkeint = atm1%tke(jci1,i,k+1)
                 windavg = wue(i,k) + wue(i+1,k) + wui(i,k) + wui(i+1,k) + &
                   wue(i,k-1) + wue(i+1,k-1) + wui(i,k-1) + wui(i+1,k-1)
@@ -2825,9 +2539,11 @@ module mod_bdycod
             ! east boundary:
             !
             if ( ma%has_bdyright ) then
-              atm1%tke(jce2,:,1) = tkemin ! East boundary
-              atm2%tke(jce2,:,1) = tkemin ! East boundary
-              do concurrent ( i = ice1:ice2, k = 2:kz )
+              do concurrent ( i = ici1:ici2 )
+                atm1%tke(jce2,i,1) = tkemin ! East boundary
+                atm2%tke(jce2,i,1) = tkemin ! East boundary
+              end do
+              do concurrent ( i = ici1:ici2, k = 2:kz )
                 tkeint = atm1%tke(jci2,i,k+1)
                 windavg = eue(i,k) + eue(i+1,k) + eui(i,k) + eui(i+1,k) + &
                   eue(i,k-1) + eue(i+1,k-1) + eui(i,k-1) + eui(i+1,k-1)
@@ -2842,8 +2558,10 @@ module mod_bdycod
             ! south boundary:
             !
             if ( ma%has_bdybottom ) then
-              atm1%tke(:,ice1,1) = tkemin  ! South boundary
-              atm2%tke(:,ice1,1) = tkemin  ! South boundary
+              do concurrent ( j = jce1:jce2 )
+                atm1%tke(j,ice1,1) = tkemin  ! South boundary
+                atm2%tke(j,ice1,1) = tkemin  ! South boundary
+              end do
               do concurrent ( j = jci1:jci2, k = 2:kz )
                 tkeint = atm1%tke(j,ici1,k+1)
                 windavg = sve(j,k) + sve(j+1,k) + svi(j,k) + svi(j+1,k) + &
@@ -2859,9 +2577,11 @@ module mod_bdycod
             ! north boundary:
             !
             if ( ma%has_bdytop ) then
-              atm1%tke(:,ice2,1) = tkemin  ! North boundary
-              atm2%tke(:,ice2,1) = tkemin  ! North boundary
-              do concurrent ( j = jci1:jci2, k = 2:kz )
+              do concurrent ( j = jce1:jce2 )
+                atm1%tke(j,ice2,1) = tkemin  ! North boundary
+                atm2%tke(j,ice2,1) = tkemin  ! North boundary
+              end do
+              do concurrent ( j = jce1:jce2, k = 2:kz )
                 tkeint = atm1%tke(j,ici2,k+1)
                 windavg = nve(j,k) + nve(j+1,k) + nvi(j,k) + nvi(j+1,k) + &
                   nve(j,k-1) + nve(j+1,k-1) + nvi(j,k-1) + nvi(j+1,k-1)
@@ -2874,7 +2594,7 @@ module mod_bdycod
             end if
           else
             if ( ma%has_bdyleft ) then
-              do concurrent ( i = ice1:ice2, k = 1:kzp1 )
+              do concurrent ( i = ici1:ici2, k = 1:kzp1 )
                 atm1%tke(jce1,i,k) = atm1%tke(jci1,i,k)
               end do
             end if
@@ -2882,7 +2602,7 @@ module mod_bdycod
             ! east boundary:
             !
             if ( ma%has_bdyright ) then
-              do concurrent ( i = ice1:ice2, k = 1:kzp1 )
+              do concurrent ( i = ici1:ici2, k = 1:kzp1 )
                 atm1%tke(jce2,i,k) = atm1%tke(jci2,i,k)
               end do
             end if
@@ -2890,7 +2610,7 @@ module mod_bdycod
             ! south boundary:
             !
             if ( ma%has_bdybottom ) then
-              do concurrent ( j = jci1:jci2, k = 1:kzp1 )
+              do concurrent ( j = jce1:jce2, k = 1:kzp1 )
                 atm1%tke(j,ice1,k) = atm1%tke(j,ici1,k)
               end do
             end if
@@ -2898,22 +2618,33 @@ module mod_bdycod
             ! north boundary:
             !
             if ( ma%has_bdytop ) then
-              do concurrent ( j = jci1:jci2, k = 1:kzp1 )
+              do concurrent ( j = jce1:jce2, k = 1:kzp1 )
                 atm1%tke(j,ice2,k) = atm1%tke(j,ici2,k)
               end do
             end if
           end if
         end if
       end if
-    end if
 
-    if ( ichem == 1 ) then
-      if ( idynamic == 3 ) then
-        call chem_bdyval(mo_atm%u,mo_atm%v)
-      else
+      if ( ichem == 1 ) then
         call chem_bdyval(sfs%psa,wue,wui,eue,eui,nve,nvi,sve,svi)
       end if
-    end if
+
+    end if ! MOLOCH/NO MOLOCH
+
+    do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+      ! Update temperatures over ocean water only
+      if ( mddom%ldmsk(j,i) /= 0 ) cycle
+      ! Skip lake points if lake model active
+      if ( lakemod == 1 .and. islake(mddom%lndcat(j,i)) ) cycle
+      ! Do not update if coupling and ocean active here
+      if ( iocncpl == 1 .or. iwavcpl == 1 ) then
+        if ( cplmsk(j,i) /= 0 ) cycle
+      end if
+      ! FAB do not update if slaboc / adjust or restore run
+      if ( islab_ocean == 1 ) cycle
+      sfs%tg(j,i) = x0*xtsb%b0(j,i) + x1*xtsb%b1(j,i)
+    end do
 
     xbctime = xbctime + dtsec
 
@@ -2960,36 +2691,36 @@ module mod_bdycod
       return
     end if
 
+    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+      fg1(j,i,k) = (bnd%b1(j,i,k)-bnd%b0(j,i,k))*rtb
+    end do
+
     if ( ba_cr%ns /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
         if ( .not. ba_cr%bsouth(j,i) ) cycle
         ib = ba_cr%ibnd(j,i)
-        ften(j,i,k,m) = wgtx(ib)*ften(j,i,k,m) + &
-                      (d_one-wgtx(ib))*bnd%bt(j,i,k)
+        ften(j,i,k,m) = wgtx(ib)*ften(j,i,k,m)+(d_one-wgtx(ib))*fg1(j,i,k)
       end do
     end if
     if ( ba_cr%nn /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
         if ( .not. ba_cr%bnorth(j,i) ) cycle
         ib = ba_cr%ibnd(j,i)
-        ften(j,i,k,m) = wgtx(ib)*ften(j,i,k,m) + &
-                        (d_one-wgtx(ib))*bnd%bt(j,i,k)
+        ften(j,i,k,m) = wgtx(ib)*ften(j,i,k,m)+(d_one-wgtx(ib))*fg1(j,i,k)
       end do
     end if
     if ( ba_cr%nw /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
        if ( .not. ba_cr%bwest(j,i) ) cycle
        ib = ba_cr%ibnd(j,i)
-       ften(j,i,k,m) = wgtx(ib)*ften(j,i,k,m) + &
-                       (d_one-wgtx(ib))*bnd%bt(j,i,k)
+       ften(j,i,k,m) = wgtx(ib)*ften(j,i,k,m)+(d_one-wgtx(ib))*fg1(j,i,k)
       end do
     end if
     if ( ba_cr%ne /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
         if ( .not. ba_cr%beast(j,i) ) cycle
         ib = ba_cr%ibnd(j,i)
-        ften(j,i,k,m) = wgtx(ib)*ften(j,i,k,m) + &
-                        (d_one-wgtx(ib))*bnd%bt(j,i,k)
+        ften(j,i,k,m) = wgtx(ib)*ften(j,i,k,m)+(d_one-wgtx(ib))*fg1(j,i,k)
       end do
     end if
 #ifdef DEBUG
@@ -2997,63 +2728,11 @@ module mod_bdycod
 #endif
   end subroutine sponge4d
 
-  subroutine mosponge4d(ff,bnd,m)
-    implicit none
-    integer(ik4), intent(in) :: m
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:,:) :: ff
-    type(v3dbound), intent(in) :: bnd
-
-    integer(ik4) :: i, j, k, ib
-#ifdef DEBUG
-    character(len=dbgslen) :: subroutine_name = 'mosponge4d'
-    integer(ik4), save :: idindx = 0
-    call time_begin(subroutine_name,idindx)
-#endif
-
-    if ( .not. ba_cr%havebound ) then
-#ifdef DEBUG
-      call time_end(subroutine_name,idindx)
-#endif
-      return
-    end if
-
-    if ( ba_cr%ns /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        if ( .not. ba_cr%bsouth(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i,k,m) = (d_one-wgtx(ib))*bnd%bt(j,i,k)
-      end do
-    end if
-    if ( ba_cr%nn /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        if ( .not. ba_cr%bnorth(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i,k,m) = (d_one-wgtx(ib))*bnd%bt(j,i,k)
-      end do
-    end if
-    if ( ba_cr%nw /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        if ( .not. ba_cr%bwest(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i,k,m) = (d_one-wgtx(ib))*bnd%bt(j,i,k)
-      end do
-    end if
-    if ( ba_cr%ne /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        if ( .not. ba_cr%beast(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i,k,m) = (d_one-wgtx(ib))*bnd%bt(j,i,k)
-      end do
-    end if
-#ifdef DEBUG
-    call time_end(subroutine_name,idindx)
-#endif
-  end subroutine mosponge4d
-
   subroutine spongeuv(bndu,bndv,ftenu,ftenv)
     implicit none
     type(v3dbound), intent(in) :: bndu, bndv
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: ftenu, ftenv
+    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: ftenu
+    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: ftenv
     integer(ik4) :: i, j, k, ib
 #ifdef DEBUG
     character(len=dbgslen) :: subroutine_name = 'spongeuv'
@@ -3068,129 +2747,47 @@ module mod_bdycod
       return
     end if
 
+    do concurrent ( j = jdi1:jdi2, i = idi1:idi2, k = 1:kz )
+      fg1(j,i,k) = (bndu%b1(j,i,k)-bndu%b0(j,i,k))*rtb
+      fg2(j,i,k) = (bndv%b1(j,i,k)-bndv%b0(j,i,k))*rtb
+    end do
+
     if ( ba_dt%ns /= 0 ) then
       do concurrent ( j = jdi1:jdi2, i = idi1:idi2, k = 1:kz )
         if ( .not. ba_dt%bsouth(j,i) ) cycle
         ib = ba_dt%ibnd(j,i)
-        ftenu(j,i,k) = wgtd(ib)*ftenu(j,i,k) + &
-                      (d_one-wgtd(ib))*bndu%bt(j,i,k)
-        ftenv(j,i,k) = wgtd(ib)*ftenv(j,i,k) + &
-                      (d_one-wgtd(ib))*bndv%bt(j,i,k)
+        ftenu(j,i,k) = wgtd(ib)*ftenu(j,i,k)+(d_one-wgtd(ib))*fg1(j,i,k)
+        ftenv(j,i,k) = wgtd(ib)*ftenv(j,i,k)+(d_one-wgtd(ib))*fg2(j,i,k)
       end do
     end if
     if ( ba_dt%nn /= 0 ) then
       do concurrent ( j = jdi1:jdi2, i = idi1:idi2, k = 1:kz )
         if ( .not. ba_dt%bnorth(j,i) ) cycle
         ib = ba_dt%ibnd(j,i)
-        ftenu(j,i,k) = wgtd(ib)*ftenu(j,i,k) + &
-                       (d_one-wgtd(ib))*bndu%bt(j,i,k)
-        ftenv(j,i,k) = wgtd(ib)*ftenv(j,i,k) + &
-                       (d_one-wgtd(ib))*bndv%bt(j,i,k)
+        ftenu(j,i,k) = wgtd(ib)*ftenu(j,i,k)+(d_one-wgtd(ib))*fg1(j,i,k)
+        ftenv(j,i,k) = wgtd(ib)*ftenv(j,i,k)+(d_one-wgtd(ib))*fg2(j,i,k)
       end do
     end if
     if ( ba_dt%nw /= 0 ) then
       do concurrent ( j = jdi1:jdi2, i = idi1:idi2, k = 1:kz )
         if ( .not. ba_dt%bwest(j,i) ) cycle
         ib = ba_dt%ibnd(j,i)
-        ftenu(j,i,k) = wgtd(ib)*ftenu(j,i,k) + &
-                       (d_one-wgtd(ib))*bndu%bt(j,i,k)
-        ftenv(j,i,k) = wgtd(ib)*ftenv(j,i,k) + &
-                       (d_one-wgtd(ib))*bndv%bt(j,i,k)
+        ftenu(j,i,k) = wgtd(ib)*ftenu(j,i,k)+(d_one-wgtd(ib))*fg1(j,i,k)
+        ftenv(j,i,k) = wgtd(ib)*ftenv(j,i,k)+(d_one-wgtd(ib))*fg2(j,i,k)
       end do
     end if
     if ( ba_dt%ne /= 0 ) then
       do concurrent ( j = jdi1:jdi2, i = idi1:idi2, k = 1:kz )
         if ( .not. ba_dt%beast(j,i) ) cycle
         ib = ba_dt%ibnd(j,i)
-        ftenu(j,i,k) = wgtd(ib)*ftenu(j,i,k) + &
-                       (d_one-wgtd(ib))*bndu%bt(j,i,k)
-        ftenv(j,i,k) = wgtd(ib)*ftenv(j,i,k) + &
-                       (d_one-wgtd(ib))*bndv%bt(j,i,k)
+        ftenu(j,i,k) = wgtd(ib)*ftenu(j,i,k)+(d_one-wgtd(ib))*fg1(j,i,k)
+        ftenv(j,i,k) = wgtd(ib)*ftenv(j,i,k)+(d_one-wgtd(ib))*fg2(j,i,k)
       end do
     end if
 #ifdef DEBUG
     call time_end(subroutine_name,idindx)
 #endif
   end subroutine spongeuv
-
-  subroutine mospongeuv(ffu,ffv,bndu,bndv)
-    implicit none
-    type(v3dbound), intent(in) :: bndu, bndv
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: ffu, ffv
-    integer(ik4) :: i, j, k, ib
-#ifdef DEBUG
-    character(len=dbgslen) :: subroutine_name = 'mospongeuv'
-    integer(ik4), save :: idindx = 0
-    call time_begin(subroutine_name,idindx)
-#endif
-
-    if ( .not. ba_ut%havebound .and. .not. ba_vt%havebound ) then
-#ifdef DEBUG
-      call time_end(subroutine_name,idindx)
-#endif
-      return
-    end if
-
-    if ( ba_ut%ns /= 0 ) then
-      do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-        if ( .not. ba_ut%bsouth(j,i) ) cycle
-        ib = ba_ut%ibnd(j,i)
-        ffu(j,i,k) = (d_one-wgtx(ib))*bndu%bt(j,i,k)
-      end do
-    end if
-    if ( ba_vt%ns /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-        if ( .not. ba_vt%bsouth(j,i) ) cycle
-        ib = ba_vt%ibnd(j,i)
-        ffv(j,i,k) = (d_one-wgtd(ib))*bndv%bt(j,i,k)
-      end do
-    end if
-    if ( ba_ut%nn /= 0 ) then
-      do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-        if ( .not. ba_ut%bnorth(j,i) ) cycle
-        ib = ba_ut%ibnd(j,i)
-        ffu(j,i,k) = (d_one-wgtx(ib))*bndu%bt(j,i,k)
-      end do
-    end if
-    if ( ba_vt%nn /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-        if ( .not. ba_vt%bnorth(j,i) ) cycle
-        ib = ba_vt%ibnd(j,i)
-        ffv(j,i,k) = (d_one-wgtd(ib))*bndv%bt(j,i,k)
-      end do
-    end if
-    if ( ba_ut%nw /= 0 ) then
-      do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-        if ( .not. ba_ut%bwest(j,i) ) cycle
-        ib = ba_ut%ibnd(j,i)
-        ffu(j,i,k) = (d_one-wgtd(ib))*bndu%bt(j,i,k)
-      end do
-    end if
-    if ( ba_vt%nw /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-        if ( .not. ba_vt%bwest(j,i) ) cycle
-        ib = ba_vt%ibnd(j,i)
-        ffv(j,i,k) = (d_one-wgtx(ib))*bndv%bt(j,i,k)
-      end do
-    end if
-    if ( ba_ut%ne /= 0 ) then
-      do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-        if ( .not. ba_ut%beast(j,i) ) cycle
-        ib = ba_ut%ibnd(j,i)
-        ffu(j,i,k) = (d_one-wgtd(ib))*bndu%bt(j,i,k)
-      end do
-    end if
-    if ( ba_vt%ne /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-        if ( .not. ba_vt%beast(j,i) ) cycle
-        ib = ba_vt%ibnd(j,i)
-        ffv(j,i,k) = (d_one-wgtx(ib))*bndv%bt(j,i,k)
-      end do
-    end if
-#ifdef DEBUG
-    call time_end(subroutine_name,idindx)
-#endif
-  end subroutine mospongeuv
 
   subroutine sponge3d(bnd,ften)
     implicit none
@@ -3212,91 +2809,42 @@ module mod_bdycod
     end if
 
     nk = size(ften,3)
+    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:nk )
+      fg1(j,i,k) = (bnd%b1(j,i,k)-bnd%b0(j,i,k))*rtb
+    end do
+
     if ( ba_cr%ns /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:nk )
         if ( .not. ba_cr%bsouth(j,i) ) cycle
         ib = ba_cr%ibnd(j,i)
-        ften(j,i,k) = wgtx(ib)*ften(j,i,k) + (d_one-wgtx(ib))*bnd%bt(j,i,k)
+        ften(j,i,k) = wgtx(ib)*ften(j,i,k)+(d_one-wgtx(ib))*fg1(j,i,k)
       end do
     end if
     if ( ba_cr%nn /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:nk )
         if ( .not. ba_cr%bnorth(j,i) ) cycle
         ib = ba_cr%ibnd(j,i)
-        ften(j,i,k) = wgtx(ib)*ften(j,i,k) + (d_one-wgtx(ib))*bnd%bt(j,i,k)
+        ften(j,i,k) = wgtx(ib)*ften(j,i,k)+(d_one-wgtx(ib))*fg1(j,i,k)
       end do
     end if
     if ( ba_cr%nw /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:nk )
         if ( .not. ba_cr%bwest(j,i) ) cycle
         ib = ba_cr%ibnd(j,i)
-        ften(j,i,k) = wgtx(ib)*ften(j,i,k) + (d_one-wgtx(ib))*bnd%bt(j,i,k)
+        ften(j,i,k) = wgtx(ib)*ften(j,i,k)+(d_one-wgtx(ib))*fg1(j,i,k)
       end do
     end if
     if ( ba_cr%ne /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:nk )
         if ( .not. ba_cr%beast(j,i) ) cycle
         ib = ba_cr%ibnd(j,i)
-        ften(j,i,k) = wgtx(ib)*ften(j,i,k) + (d_one-wgtx(ib))*bnd%bt(j,i,k)
+        ften(j,i,k) = wgtx(ib)*ften(j,i,k)+(d_one-wgtx(ib))*fg1(j,i,k)
       end do
     end if
 #ifdef DEBUG
     call time_end(subroutine_name,idindx)
 #endif
   end subroutine sponge3d
-
-  subroutine mosponge3d(ff,bnd)
-    implicit none
-    type(v3dbound), intent(in) :: bnd
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: ff
-    integer(ik4) :: i, j, k, ib
-    integer(ik4) :: nk
-#ifdef DEBUG
-    character(len=dbgslen) :: subroutine_name = 'mosponge3d'
-    integer(ik4), save :: idindx = 0
-    call time_begin(subroutine_name,idindx)
-#endif
-
-    if ( .not. ba_cr%havebound ) then
-#ifdef DEBUG
-      call time_end(subroutine_name,idindx)
-#endif
-      return
-    end if
-
-    nk = size(ff,3)
-    if ( ba_cr%ns /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:nk )
-        if ( .not. ba_cr%bsouth(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i,k) = (d_one-wgtx(ib))*bnd%bt(j,i,k)
-      end do
-    end if
-    if ( ba_cr%nn /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:nk )
-        if ( .not. ba_cr%bnorth(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i,k) = (d_one-wgtx(ib))*bnd%bt(j,i,k)
-      end do
-    end if
-    if ( ba_cr%nw /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:nk )
-        if ( .not. ba_cr%bwest(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i,k) = (d_one-wgtx(ib))*bnd%bt(j,i,k)
-      end do
-    end if
-    if ( ba_cr%ne /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:nk )
-        if ( .not. ba_cr%beast(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i,k) = (d_one-wgtx(ib))*bnd%bt(j,i,k)
-      end do
-    end if
-#ifdef DEBUG
-    call time_end(subroutine_name,idindx)
-#endif
-  end subroutine mosponge3d
 
   subroutine sponge2d(bnd,ften)
     implicit none
@@ -3315,88 +2863,42 @@ module mod_bdycod
       return
     end if
 
+    do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+      fg1(j,i,1) = (bnd%b0(j,i)-bnd%b1(j,i))*rtb
+    end do
+
     if ( ba_cr%ns /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2 )
         if ( .not. ba_cr%bsouth(j,i) ) cycle
         ib = ba_cr%ibnd(j,i)
-        ften(j,i) = wgtx(ib)*ften(j,i) + (d_one-wgtx(ib))*bnd%bt(j,i)
+        ften(j,i) = wgtx(ib)*ften(j,i)+(d_one-wgtx(ib))*fg1(j,i,1)
       end do
     end if
     if ( ba_cr%nn /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2 )
         if ( .not. ba_cr%bnorth(j,i) ) cycle
         ib = ba_cr%ibnd(j,i)
-        ften(j,i) = wgtx(ib)*ften(j,i) + (d_one-wgtx(ib))*bnd%bt(j,i)
+        ften(j,i) = wgtx(ib)*ften(j,i)+(d_one-wgtx(ib))*fg1(j,i,1)
       end do
     end if
     if ( ba_cr%nw /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2 )
         if ( .not. ba_cr%bwest(j,i) ) cycle
         ib = ba_cr%ibnd(j,i)
-        ften(j,i) = wgtx(ib)*ften(j,i) + (d_one-wgtx(ib))*bnd%bt(j,i)
+        ften(j,i) = wgtx(ib)*ften(j,i)+(d_one-wgtx(ib))*fg1(j,i,1)
       end do
     end if
     if ( ba_cr%ne /= 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2 )
         if ( .not. ba_cr%beast(j,i) ) cycle
         ib = ba_cr%ibnd(j,i)
-        ften(j,i) = wgtx(ib)*ften(j,i) + (d_one-wgtx(ib))*bnd%bt(j,i)
+        ften(j,i) = wgtx(ib)*ften(j,i)+(d_one-wgtx(ib))*fg1(j,i,1)
       end do
     end if
 #ifdef DEBUG
     call time_end(subroutine_name,idindx)
 #endif
   end subroutine sponge2d
-
-  subroutine mosponge2d(ff,bnd)
-    implicit none
-    type(v2dbound), intent(in) :: bnd
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:) :: ff
-    integer(ik4) :: i, j, ib
-#ifdef DEBUG
-    character(len=dbgslen) :: subroutine_name = 'mosponge2d'
-    integer(ik4), save :: idindx = 0
-    call time_begin(subroutine_name,idindx)
-#endif
-    if ( .not. ba_cr%havebound ) then
-#ifdef DEBUG
-      call time_end(subroutine_name,idindx)
-#endif
-      return
-    end if
-
-    if ( ba_cr%ns /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-        if ( .not. ba_cr%bsouth(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i) = (d_one-wgtx(ib))*bnd%bt(j,i)
-      end do
-    end if
-    if ( ba_cr%nn /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-        if ( .not. ba_cr%bnorth(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i) = (d_one-wgtx(ib))*bnd%bt(j,i)
-      end do
-    end if
-    if ( ba_cr%nw /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-        if ( .not. ba_cr%bwest(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i) = (d_one-wgtx(ib))*bnd%bt(j,i)
-      end do
-    end if
-    if ( ba_cr%ne /= 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-        if ( .not. ba_cr%beast(j,i) ) cycle
-        ib = ba_cr%ibnd(j,i)
-        ff(j,i) = (d_one-wgtx(ib))*bnd%bt(j,i)
-      end do
-    end if
-#ifdef DEBUG
-    call time_end(subroutine_name,idindx)
-#endif
-  end subroutine mosponge2d
   !
   !cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
   !                                                                 c
@@ -3427,7 +2929,7 @@ module mod_bdycod
     real(rkx), pointer, contiguous, intent(in), dimension(:,:,:,:) :: f
     type(v3dbound), intent(in) :: bnd
     real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:,:) :: ften
-    real(rkx) :: xt
+    real(rkx) :: x0, x1
     integer(ik4) :: i, j, k, ib
     real(rkx) :: xf, xg, fls0, fls1, fls2, fls3, fls4
 #ifdef DEBUG
@@ -3442,10 +2944,11 @@ module mod_bdycod
       return
     end if
 
-    xt = xbctime + dt
+    x1 = (xbctime + dt)*rtb
+    x0 = 1.0_rkx - x1
 
     do concurrent ( j = jce1ga:jce2ga, i = ice1ga:ice2ga, k = 1:kz )
-      fg1(j,i,k) = bnd%b0(j,i,k) + xt*bnd%bt(j,i,k) - f(j,i,k,n)
+      fg1(j,i,k) = x0*bnd%b0(j,i,k) + x1*bnd%b1(j,i,k) - f(j,i,k,n)
     end do
 
     if ( ibdy == 1 ) then
@@ -3576,160 +3079,13 @@ module mod_bdycod
 #endif
   end subroutine nudge4d3d
 
-  subroutine monudge4d3d(ibdy,f,ff,bnd,n)
-    implicit none
-    integer(ik4), intent(in) :: ibdy, n
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:,:) :: f
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:,:) :: ff
-    type(v3dbound), intent(in) :: bnd
-    real(rkx) :: xt
-    integer(ik4) :: i, j, k, ib
-    real(rkx) :: xf, xg, fls0, fls1, fls2, fls3, fls4
-#ifdef DEBUG
-    character(len=dbgslen) :: subroutine_name = 'monudge4d3d'
-    integer(ik4), save :: idindx = 0
-    call time_begin(subroutine_name,idindx)
-#endif
-    if ( .not. ba_cr%havebound ) then
-#ifdef DEBUG
-      call time_end(subroutine_name,idindx)
-#endif
-      return
-    end if
-
-    xt = xbctime + dt
-
-    do concurrent ( j = jce1ga:jce2ga, i = ice1ga:ice2ga, k = 1:kz )
-      fg1(j,i,k) = bnd%b0(j,i,k) + xt*bnd%bt(j,i,k) - f(j,i,k,n)
-    end do
-
-    if ( ibdy == 1 ) then
-      if ( ba_cr%ns /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_cr%bsouth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k,n) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nn /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_cr%bnorth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k,n) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nw /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_cr%bwest(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k,n) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%ne /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_cr%beast(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k,n) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-    else
-      if ( ba_cr%ns /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_cr%bsouth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k,n) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nn /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_cr%bnorth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k,n) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nw /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_cr%bwest(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k,n) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%ne /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_cr%beast(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k,n) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-    end if
-#ifdef DEBUG
-    call time_end(subroutine_name,idindx)
-#endif
-  end subroutine monudge4d3d
-
   subroutine nudgeuv(ibdy,fu,fv,bndu,bndv,ftenu,ftenv)
     implicit none
     integer(ik4), intent(in) :: ibdy
     real(rkx), pointer, contiguous, intent(in), dimension(:,:,:) :: fu, fv
     type(v3dbound), intent(in) :: bndu, bndv
     real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: ftenu, ftenv
-    real(rkx) :: xt
+    real(rkx) :: x0, x1
     integer(ik4) :: i, j, k, ib
     real(rkx) :: xf, xg, fls0, fls1, fls2, fls3, fls4
 #ifdef DEBUG
@@ -3744,11 +3100,12 @@ module mod_bdycod
       return
     end if
 
-    xt = xbctime + dt
+    x1 = (xbctime + dt)*rtb
+    x0 = 1.0_rkx - x1
 
     do concurrent ( j = jde1ga:jde2ga, i = ide1ga:ide2ga, k = 1:kz )
-      fg1(j,i,k) = ((bndu%b0(j,i,k) + xt*bndu%bt(j,i,k)) - fu(j,i,k))
-      fg2(j,i,k) = ((bndv%b0(j,i,k) + xt*bndv%bt(j,i,k)) - fv(j,i,k))
+      fg1(j,i,k) = ((x0*bndu%b0(j,i,k) + x1*bndu%b1(j,i,k)) - fu(j,i,k))
+      fg2(j,i,k) = ((x0*bndv%b0(j,i,k) + x1*bndv%b1(j,i,k)) - fv(j,i,k))
     end do
 
     if ( ibdy == 1 ) then
@@ -3936,295 +3293,6 @@ module mod_bdycod
 #endif
   end subroutine nudgeuv
 
-  subroutine monudgeuv(ibdy,fu,fv,ffu,ffv,bndu,bndv)
-    implicit none
-    integer(ik4), intent(in) :: ibdy
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: fu, fv
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: ffu, ffv
-    type(v3dbound), intent(in) :: bndu, bndv
-    real(rkx) :: xt
-    integer(ik4) :: i, j, k, ib
-    real(rkx) :: xf, xg, fls0, fls1, fls2, fls3, fls4
-#ifdef DEBUG
-    character(len=dbgslen) :: subroutine_name = 'monudgeuv'
-    integer(ik4), save :: idindx = 0
-    call time_begin(subroutine_name,idindx)
-#endif
-    if ( .not. ba_ut%havebound .and. .not. ba_vt%havebound ) then
-#ifdef DEBUG
-      call time_end(subroutine_name,idindx)
-#endif
-      return
-    end if
-
-    xt = xbctime + dt
-
-    do concurrent ( j = jde1ga:jde2ga, i = ice1ga:ice2ga, k = 1:kz )
-      fg1(j,i,k) = (bndu%b0(j,i,k) + xt*bndu%bt(j,i,k)) - fu(j,i,k)
-    end do
-    do concurrent ( j = jce1ga:jce2ga, i = ide1ga:ide2ga, k = 1:kz )
-      fg2(j,i,k) = (bndv%b0(j,i,k) + xt*bndv%bt(j,i,k)) - fv(j,i,k)
-    end do
-
-    if ( ibdy == 1 ) then
-      if ( ba_ut%ns /= 0 ) then
-        do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_ut%bsouth(j,i) ) cycle
-          ib = ba_ut%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ffu(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_vt%ns /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-          if ( .not. ba_vt%bsouth(j,i) ) cycle
-          ib = ba_vt%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg2(j,i,k)
-          fls1 = fg2(j-1,i,k)
-          fls2 = fg2(j+1,i,k)
-          fls3 = fg2(j,i-1,k)
-          fls4 = fg2(j,i+1,k)
-          ffv(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_ut%nn /= 0 ) then
-        do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_ut%bnorth(j,i) ) cycle
-          ib = ba_ut%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ffu(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_vt%nn /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-          if ( .not. ba_vt%bnorth(j,i) ) cycle
-          ib = ba_vt%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg2(j,i,k)
-          fls1 = fg2(j-1,i,k)
-          fls2 = fg2(j+1,i,k)
-          fls3 = fg2(j,i-1,k)
-          fls4 = fg2(j,i+1,k)
-          ffv(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_ut%nw /= 0 ) then
-        do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_ut%bwest(j,i) ) cycle
-          ib = ba_ut%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ffu(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_vt%nw /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-          if ( .not. ba_vt%bwest(j,i) ) cycle
-          ib = ba_vt%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg2(j,i,k)
-          fls1 = fg2(j-1,i,k)
-          fls2 = fg2(j+1,i,k)
-          fls3 = fg2(j,i-1,k)
-          fls4 = fg2(j,i+1,k)
-          ffv(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_ut%ne /= 0 ) then
-        do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_ut%beast(j,i) ) cycle
-          ib = ba_ut%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ffu(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_vt%ne /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-          if ( .not. ba_vt%beast(j,i) ) cycle
-          ib = ba_vt%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg2(j,i,k)
-          fls1 = fg2(j-1,i,k)
-          fls2 = fg2(j+1,i,k)
-          fls3 = fg2(j,i-1,k)
-          fls4 = fg2(j,i+1,k)
-          ffv(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-    else
-      if ( ba_ut%ns /= 0 ) then
-        do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_ut%bsouth(j,i) ) cycle
-          ib = ba_ut%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ffu(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_vt%ns /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-          if ( .not. ba_vt%bsouth(j,i) ) cycle
-          ib = ba_vt%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg2(j,i,k)
-          fls1 = fg2(j-1,i,k)
-          fls2 = fg2(j+1,i,k)
-          fls3 = fg2(j,i-1,k)
-          fls4 = fg2(j,i+1,k)
-          ffv(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_ut%nn /= 0 ) then
-        do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_ut%bnorth(j,i) ) cycle
-          ib = ba_ut%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ffu(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_vt%nn /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-          if ( .not. ba_vt%bnorth(j,i) ) cycle
-          ib = ba_vt%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg2(j,i,k)
-          fls1 = fg2(j-1,i,k)
-          fls2 = fg2(j+1,i,k)
-          fls3 = fg2(j,i-1,k)
-          fls4 = fg2(j,i+1,k)
-          ffv(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_ut%nw /= 0 ) then
-        do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_ut%bwest(j,i) ) cycle
-          ib = ba_ut%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ffu(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_vt%nw /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-          if ( .not. ba_vt%bwest(j,i) ) cycle
-          ib = ba_vt%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg2(j,i,k)
-          fls1 = fg2(j-1,i,k)
-          fls2 = fg2(j+1,i,k)
-          fls3 = fg2(j,i-1,k)
-          fls4 = fg2(j,i+1,k)
-          ffv(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_ut%ne /= 0 ) then
-        do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-          if ( .not. ba_ut%beast(j,i) ) cycle
-          ib = ba_ut%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ffu(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_vt%ne /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-          if ( .not. ba_vt%beast(j,i) ) cycle
-          ib = ba_vt%ibnd(j,i)
-          xf = hefc(ib,k)
-          xg = hegc(ib,k)
-          fls0 = fg2(j,i,k)
-          fls1 = fg2(j-1,i,k)
-          fls2 = fg2(j+1,i,k)
-          fls3 = fg2(j,i-1,k)
-          fls4 = fg2(j,i+1,k)
-          ffv(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-    end if
-
-#ifdef DEBUG
-    call time_end(subroutine_name,idindx)
-#endif
-  end subroutine monudgeuv
-
-  subroutine monudge4d(ibdy,f,ff,bnd,n1,n2)
-    implicit none
-    integer(ik4), intent(in) :: ibdy, n1, n2
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:,:) :: f
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:,:) :: ff
-    type(v3dbound), intent(in) :: bnd
-    integer(ik4) :: n
-#ifdef DEBUG
-    character(len=dbgslen) :: subroutine_name = 'monudge4d'
-    integer(ik4), save :: idindx = 0
-    call time_begin(subroutine_name,idindx)
-#endif
-    if ( .not. ba_cr%havebound ) then
-#ifdef DEBUG
-      call time_end(subroutine_name,idindx)
-#endif
-      return
-    end if
-    do n = n1, n2
-      call monudge4d3d(ibdy,f,ff,bnd,n)
-    end do
-#ifdef DEBUG
-    call time_end(subroutine_name,idindx)
-#endif
-  end subroutine monudge4d
-
   subroutine nudge4d(ibdy,f,bnd,ften,n1,n2)
     implicit none
     integer(ik4), intent(in) :: ibdy, n1, n2
@@ -4257,7 +3325,7 @@ module mod_bdycod
     real(rkx), pointer, contiguous, intent(in), dimension(:,:,:) :: f
     type(v3dbound), intent(in) :: bnd
     real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: ften
-    real(rkx) :: xt
+    real(rkx) :: x0, x1
     integer(ik4) :: i, j, k, ns, nk, ib
     real(rkx) :: xf, xg, fls0, fls1, fls2, fls3, fls4
 #ifdef DEBUG
@@ -4276,10 +3344,11 @@ module mod_bdycod
     ns = lbound(f,3)
     nk = ubound(f,3)
     !if ( nk == kzp1 ) ns = 2
-    xt = xbctime + dt
+    x1 = (xbctime + dt)*rtb
+    x0 = 1.0_rkx - x1
 
     do concurrent ( j = jce1ga:jce2ga, i = ice1ga:ice2ga, k = ns:nk )
-      fg1(j,i,k) = (bnd%b0(j,i,k) + xt*bnd%bt(j,i,k)) - f(j,i,k)
+      fg1(j,i,k) = (x0*bnd%b0(j,i,k) + x1*bnd%b1(j,i,k)) - f(j,i,k)
     end do
 
     if ( ibdy == 1 ) then
@@ -4410,164 +3479,13 @@ module mod_bdycod
 #endif
   end subroutine nudge3d
 
-  subroutine monudge3d(ibdy,f,ff,bnd)
-    implicit none
-    integer(ik4), intent(in) :: ibdy
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: f
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: ff
-    type(v3dbound), intent(in) :: bnd
-    real(rkx) :: xt
-    integer(ik4) :: i, j, k, ns, nk, ib
-    real(rkx) :: xf, xg, fls0, fls1, fls2, fls3, fls4
-#ifdef DEBUG
-    character(len=dbgslen) :: subroutine_name = 'monudge3d'
-    integer(ik4), save :: idindx = 0
-    call time_begin(subroutine_name,idindx)
-#endif
-
-    if ( .not. ba_cr%havebound ) then
-#ifdef DEBUG
-      call time_end(subroutine_name,idindx)
-#endif
-      return
-    end if
-
-    ns = lbound(f,3)
-    nk = ubound(f,3)
-    !if ( nk == kzp1 ) ns = 2
-    xt = xbctime + dt
-
-    do concurrent ( j = jce1ga:jce2ga, i = ice1ga:ice2ga, k = ns:nk )
-      fg1(j,i,k) = (bnd%b0(j,i,k) + xt*bnd%bt(j,i,k)) - f(j,i,k)
-    end do
-
-    if ( ibdy == 1 ) then
-      if ( ba_cr%ns /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = ns:nk )
-          if ( .not. ba_cr%bsouth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nn /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = ns:nk )
-          if ( .not. ba_cr%bnorth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nw /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = ns:nk )
-          if ( .not. ba_cr%bwest(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%ne /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = ns:nk )
-          if ( .not. ba_cr%beast(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-    else
-      if ( ba_cr%ns /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = ns:nk )
-          if ( .not. ba_cr%bsouth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,min(k,kz))
-          xg = hegc(ib,min(k,kz))
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nn /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = ns:nk )
-          if ( .not. ba_cr%bnorth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,min(k,kz))
-          xg = hegc(ib,min(k,kz))
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nw /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = ns:nk )
-          if ( .not. ba_cr%bwest(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,min(k,kz))
-          xg = hegc(ib,min(k,kz))
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%ne /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = ns:nk )
-          if ( .not. ba_cr%beast(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,min(k,kz))
-          xg = hegc(ib,min(k,kz))
-          fls0 = fg1(j,i,k)
-          fls1 = fg1(j-1,i,k)
-          fls2 = fg1(j+1,i,k)
-          fls3 = fg1(j,i-1,k)
-          fls4 = fg1(j,i+1,k)
-          ff(j,i,k) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-    end if
-#ifdef DEBUG
-    call time_end(subroutine_name,idindx)
-#endif
-  end subroutine monudge3d
-
   subroutine nudge2d(ibdy,f,bnd,ften)
     implicit none
     integer(ik4), intent(in) :: ibdy
     real(rkx), pointer, contiguous, intent(in), dimension(:,:) :: f
     type(v2dbound), intent(in) :: bnd
     real(rkx), pointer, contiguous, intent(inout), dimension(:,:) :: ften
-    real(rkx) :: xt
+    real(rkx) :: x0, x1
     integer(ik4) :: i, j, ib
     real(rkx) :: xf, xg, fls0, fls1, fls2, fls3, fls4
 #ifdef DEBUG
@@ -4583,10 +3501,11 @@ module mod_bdycod
       return
     end if
 
-    xt = xbctime + dt
+    x1 = (xbctime + dt)*rtb
+    x0 = 1.0_rkx - x1
 
     do concurrent ( j = jce1ga:jce2ga, i = ice1ga:ice2ga )
-      fg1(j,i,1) = (bnd%b0(j,i) + xt*bnd%bt(j,i)) - f(j,i)
+      fg1(j,i,1) = (x0*bnd%b0(j,i) + x1*bnd%b1(j,i)) - f(j,i)
     end do
 
     if ( ibdy == 1 ) then
@@ -4717,154 +3636,6 @@ module mod_bdycod
 #endif
   end subroutine nudge2d
 
-  subroutine monudge2d(ibdy,f,ff,bnd)
-    implicit none
-    integer(ik4), intent(in) :: ibdy
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:) :: f
-    real(rkx), pointer, contiguous, intent(inout), dimension(:,:) :: ff
-    type(v2dbound), intent(in) :: bnd
-    integer(ik4) :: i, j, ib
-    real(rkx) :: xf, xg, fls0, fls1, fls2, fls3, fls4
-    real(rkx) :: xt
-#ifdef DEBUG
-    character(len=dbgslen) :: subroutine_name = 'monudge2d'
-    integer(ik4), save :: idindx = 0
-    call time_begin(subroutine_name,idindx)
-#endif
-
-    if ( .not. ba_cr%havebound ) then
-#ifdef DEBUG
-      call time_end(subroutine_name,idindx)
-#endif
-      return
-    end if
-
-    xt = xbctime + dt
-
-    do concurrent ( j = jce1ga:jce2ga, i = ice1ga:ice2ga )
-      fg1(j,i,1) = (bnd%b0(j,i) + xt*bnd%bt(j,i)) - f(j,i)
-    end do
-
-    if ( ibdy == 1 ) then
-      if ( ba_cr%ns /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-          if ( .not. ba_cr%bsouth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,1)
-          fls1 = fg1(j-1,i,1)
-          fls2 = fg1(j+1,i,1)
-          fls3 = fg1(j,i-1,1)
-          fls4 = fg1(j,i+1,1)
-          ff(j,i) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nn /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-          if ( .not. ba_cr%bnorth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,1)
-          fls1 = fg1(j-1,i,1)
-          fls2 = fg1(j+1,i,1)
-          fls3 = fg1(j,i-1,1)
-          fls4 = fg1(j,i+1,1)
-          ff(j,i) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nw /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-          if ( .not. ba_cr%bwest(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,1)
-          fls1 = fg1(j-1,i,1)
-          fls2 = fg1(j+1,i,1)
-          fls3 = fg1(j,i-1,1)
-          fls4 = fg1(j,i+1,1)
-          ff(j,i) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%ne /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-          if ( .not. ba_cr%beast(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = fcx(ib)
-          xg = gcx(ib)
-          fls0 = fg1(j,i,1)
-          fls1 = fg1(j-1,i,1)
-          fls2 = fg1(j+1,i,1)
-          fls3 = fg1(j,i-1,1)
-          fls4 = fg1(j,i+1,1)
-          ff(j,i) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-    else
-      if ( ba_cr%ns /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-          if ( .not. ba_cr%bsouth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,kz)
-          xg = hegc(ib,kz)
-          fls0 = fg1(j,i,1)
-          fls1 = fg1(j-1,i,1)
-          fls2 = fg1(j+1,i,1)
-          fls3 = fg1(j,i-1,1)
-          fls4 = fg1(j,i+1,1)
-          ff(j,i) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nn /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-          if ( .not. ba_cr%bnorth(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,kz)
-          xg = hegc(ib,kz)
-          fls0 = fg1(j,i,1)
-          fls1 = fg1(j-1,i,1)
-          fls2 = fg1(j+1,i,1)
-          fls3 = fg1(j,i-1,1)
-          fls4 = fg1(j,i+1,1)
-          ff(j,i) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%nw /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-          if ( .not. ba_cr%bwest(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,kz)
-          xg = hegc(ib,kz)
-          fls0 = fg1(j,i,1)
-          fls1 = fg1(j-1,i,1)
-          fls2 = fg1(j+1,i,1)
-          fls3 = fg1(j,i-1,1)
-          fls4 = fg1(j,i+1,1)
-          ff(j,i) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-      if ( ba_cr%ne /= 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-          if ( .not. ba_cr%beast(j,i) ) cycle
-          ib = ba_cr%ibnd(j,i)
-          xf = hefc(ib,kz)
-          xg = hegc(ib,kz)
-          fls0 = fg1(j,i,1)
-          fls1 = fg1(j-1,i,1)
-          fls2 = fg1(j+1,i,1)
-          fls3 = fg1(j,i-1,1)
-          fls4 = fg1(j,i+1,1)
-          ff(j,i) = xf*fls0 - xg*(fls1+fls2+fls3+fls4-d_four*fls0)
-        end do
-      end if
-    end if
-#ifdef DEBUG
-    call time_end(subroutine_name,idindx)
-#endif
-  end subroutine monudge2d
-
   subroutine couple(a,c,j1,j2,i1,i2,k1,k2)
     implicit none
     real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: a
@@ -4880,20 +3651,23 @@ module mod_bdycod
     implicit none
     real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: z
     real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: u, v
-    real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: uten, vten
+    real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: uten
+    real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: vten
     type(v3dbound), intent(in) :: ubnd, vbnd
-    real(rkx) :: xt
+    real(rkx) :: x0, x1
     integer(ik4) :: i, j, k, maxk
     real(rkx) :: bval
-    xt = xbctime + dt
+
+    x1 = (xbctime + dt)*rtb
+    x0 = 1.0_rkx - x1
     maxk = min(kzp1,rayndamp)
     do concurrent ( j = jdi1:jdi2, i = idi1:idi2, k = 1:maxk )
-      bval = ubnd%b0(j,i,k) + xt*ubnd%bt(j,i,k)
+      bval = x0*ubnd%b0(j,i,k) + x1*ubnd%b1(j,i,k)
       uten(j,i,k) = uten(j,i,k) + &
            tau(z(j,i,k),z(j,i,1),rayalpha0,rayhd) * (bval-u(j,i,k))
     end do
     do concurrent ( j = jdi1:jdi2, i = idi1:idi2, k = 1:maxk )
-      bval = vbnd%b0(j,i,k) + xt*vbnd%bt(j,i,k)
+      bval = x0*vbnd%b0(j,i,k) + x1*vbnd%b1(j,i,k)
       vten(j,i,k) = vten(j,i,k) + &
         tau(z(j,i,k),z(j,i,1),rayalpha0,rayhd) * (bval-v(j,i,k))
     end do
@@ -4903,7 +3677,8 @@ module mod_bdycod
     implicit none
     real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: z
     real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: u, v
-    real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: uten, vten
+    real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: uten
+    real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: vten
     real(rkx), intent(in) :: sval
     integer(ik4) :: i, j, k, maxk
     maxk = min(kzp1,rayndamp)
@@ -4937,35 +3712,18 @@ module mod_bdycod
     real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: var
     real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: vten
     type(v3dbound), intent(in) :: bnd
-    real(rkx) :: xt
+    real(rkx) :: x0, x1
     integer(ik4) :: i, j, k, maxk
     real(rkx) :: bval
-    xt = xbctime + dt
+    x1 = (xbctime + dt)*rtb
+    x0 = 1.0_rkx - x1
     maxk = min(kz,rayndamp)
     do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:maxk )
-      bval = bnd%b0(j,i,k) + xt*bnd%bt(j,i,k)
+      bval = x0*bnd%b0(j,i,k) + x1*bnd%b1(j,i,k)
       vten(j,i,k) = vten(j,i,k) + &
             tau(z(j,i,k),z(j,i,1),rayalpha0,rayhd)*(bval-var(j,i,k))
     end do
   end subroutine raydamp3
-
-  subroutine moraydamp(z,var,bnd,j1,j2,i1,i2,k1,k2)
-    implicit none
-    real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: z
-    real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: var
-    type(v3dbound), intent(in) :: bnd
-    integer(ik4), intent(in) :: j1, j2, i1, i2, k1, k2
-    real(rkx) :: xt
-    real(rkx) :: bval
-    integer(ik4) :: i, j, k, k3
-    xt = xbctime + dt
-    k3 = max(k2,rayndamp)
-    do concurrent ( j = j1:j2, i = i1:i2, k = k1:k3 )
-      bval = bnd%b0(j,i,k) + xt*bnd%bt(j,i,k)
-      var(j,i,k) = var(j,i,k) + &
-        dt*tau(z(j,i,k),z(j,i,1),rayalpha0,rayhd)*(bval-var(j,i,k))
-    end do
-  end subroutine moraydamp
 
   subroutine raydampqv(z,var,vten,bnd)
     implicit none
@@ -4974,40 +3732,17 @@ module mod_bdycod
     real(rkx), pointer, contiguous, dimension(:,:,:,:), intent(inout) :: vten
     type(v3dbound), intent(in) :: bnd
     integer(ik4) :: i, j, k, maxk
-    real(rkx) :: xt
+    real(rkx) :: x0, x1
     real(rkx) :: bval
-    xt = xbctime + dt
+    x1 = (xbctime + dt)*rtb
+    x0 = 1.0_rkx - x1
     maxk = min(kz,rayndamp)
     do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:maxk )
-      bval = bnd%b0(j,i,k) + xt*bnd%bt(j,i,k)
+      bval = x0*bnd%b0(j,i,k) + x1*bnd%b1(j,i,k)
       vten(j,i,k,iqv) = vten(j,i,k,iqv) + &
               tau(z(j,i,k),z(j,i,1),rayalpha0,rayhd)*(bval-var(j,i,k,iqv))
     end do
   end subroutine raydampqv
-
-  subroutine timeint2(a,b,c,j1,j2,i1,i2,rdtb)
-    implicit none
-    real(rkx), pointer, contiguous, dimension(:,:), intent(in) :: a, b
-    real(rkx), intent(in) :: rdtb
-    real(rkx), pointer, contiguous, dimension(:,:), intent(inout) :: c
-    integer(ik4), intent(in) :: j1, j2, i1, i2
-    integer(ik4) :: i, j
-    do concurrent ( j = j1:j2, i = i1:i2 )
-      c(j,i) = (a(j,i)-b(j,i))*rdtb
-    end do
-  end subroutine timeint2
-
-  subroutine timeint3(a,b,c,j1,j2,i1,i2,k1,k2,rdtb)
-    implicit none
-    real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: a, b
-    real(rkx), intent(in) :: rdtb
-    real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: c
-    integer(ik4), intent(in) :: j1, j2, i1, i2, k1, k2
-    integer(ik4) :: i, j, k
-    do concurrent ( j = j1:j2, i = i1:i2, k = k1:k2 )
-      c(j,i,k) = (a(j,i,k)-b(j,i,k))*rdtb
-    end do
-  end subroutine timeint3
 
   pure real(rkx) function tau(z,zmax,r0,rhd)
 !$acc routine seq
@@ -5033,7 +3768,11 @@ module mod_bdycod
       tv1 = t(j,i,kz) * (d_one + ep1*q(j,i,kz))
       tv2 = t(j,i,kz-1) * (d_one + ep1*q(j,i,kz-1))
       lrt = (tv2-tv1)/(z(j,i,kz-1)-z(j,i,kz))
-      lrt = 0.65_rkx*lrt - 0.35_rkx*lrate
+      if ( lrt > govcp ) then
+        lrt = govcp
+      else if ( lrt < -0.005_rkx ) then
+        lrt = 0.5_rkx*lrt - 0.5_rkx*lrate
+      end if
       tv = tv1 - 0.5_rkx*z(j,i,kz)*lrt
       zz = d_one/(rgas*tv)
       p = ps(j,i) * exp(-zdelta*zz)
@@ -5055,7 +3794,8 @@ module mod_bdycod
   subroutine moloch_static_test1(xt,xq,xu,xv,xps,xts)
     implicit none
     real(rkx), pointer, contiguous, dimension(:,:), intent(in) :: xps, xts
-    real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: xt, xq, xu, xv
+    real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: xt, xq
+    real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) ::  xu, xv
     integer(ik4) :: i, j, k
     xts = stdt
     xps = stdpmb
@@ -5074,7 +3814,8 @@ module mod_bdycod
   subroutine moloch_static_test2(xt,xq,xu,xv,xps,xts)
     implicit none
     real(rkx), pointer, contiguous, dimension(:,:), intent(in) :: xps, xts
-    real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: xt, xq, xu, xv
+    real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: xt, xq
+    real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: xu, xv
     integer(ik4) :: i, j, k
     real(rkx) :: zlr
     xu = 10.0_rkx
@@ -5096,78 +3837,252 @@ module mod_bdycod
     end do
   end subroutine moloch_static_test2
 
-  !  Computes optimal relaxation coefficients for lateral
-  !  boundary conditions (Lehmann, MAP, 1993,1-14)
-  !  See the paper for more comments
-  !  NOTE : IS MUST BE POWER OF 2
-  !  Input:  is       width of boundary relaxation zone (power of 2)
-  !          gammin   minimal Courant number (c*dt/dx)
-  !          gammax   maximal Courant number
-  !  Output: alpha()  weight of externally specified values in the boundary
-  !                   zone (corresponding to optimal relax. coefficients)
-  subroutine relax(is, gammin, gammax, alpha)
+  subroutine lowpass_init
     implicit none
-    integer(ik4), intent(in) :: is
-    real(rkx), intent(in) :: gammin, gammax
-    real(rkx), dimension(is), intent(out) :: alpha
-    real(rkx), dimension(0:2*is) :: p, q, pp, qq
-    real(rkx) :: my, kk, kdt2, xxx
-    integer(ik4) :: i, j, n
+    real(rkx), dimension(:), allocatable :: px, py
+    real(rkx) :: dx, dy
+    integer(ik4) :: i, j, k, l
+    real(rkx), parameter :: cutoff_wavelength_lon_km = 1500.0_rkx
+    real(rkx), parameter :: cutoff_wavelength_lat_km =  750.0_rkx
 
-    n = 1
-    p(0) = 0.0_rkx
-    p(1) = 1.0_rkx
-    q(0) = 1.0_rkx
-    q(1) = 0.0_rkx
-    my = sqrt(gammax/gammin)
-    do
-      my = sqrt((my+1.0_rkx/my)/2.0_rkx)
-      do i = 0, n+n
-        pp(i) = 0.0_rkx
-        qq(i) = 0.0_rkx
-      end do
-      do i = 0, n
-        do j = 0, n
-          pp(i+j) = pp(i+j) + p(i)*p(j) + q(i)*q(j)
-          qq(i+j) = qq(i+j) + 2.0_rkx*my*p(i)*q(j)
-        end do
-      end do
-      do i = 0, n+n
-        p(i) = pp(i)
-        q(i) = qq(i)
-      end do
-      n = 2*n
-      if ( n >= is ) exit
-    end do
-    do i = n, 1, -1
-      kk = p(i)/q(i-1)
-      do j = i, 1, -1
-        xxx = q(j)
-        q(j) = p(j) - kk*q(j-1)
-        p(j) = xxx
-      end do
-      xxx = q(0)
-      q(0) = p(0)
-      p(0) = xxx
-      kdt2 = kk*sqrt(gammin*gammax)
-      alpha(i) = kdt2/(1.0_rkx+kdt2)
-    end do
-    !  Remark: this alpha corresponds to the leapfrog scheme,
-    !  whereas kdt2 is independent of the integration scheme
-  end subroutine relax
+    km = max(nint((njcross*ds)/cutoff_wavelength_lon_km),1)
+    lm = max(nint((nicross*ds)/cutoff_wavelength_lat_km),1)
 
-  subroutine invert_top_bottom(v)
+    if ( myid == 0 ) then
+      write(stdout, '(a)') ' Spectral nudging active.'
+      dx = min((njcross*ds)/2,cutoff_wavelength_lon_km)
+      dy = min((nicross*ds),cutoff_wavelength_lat_km)
+      write(stdout, '(a,f8.2,a)') &
+        '  Wavelenght cutoff for longitudinal waves : ',dx,' km'
+      write(stdout, '(a,f8.2,a)') &
+        '  Wavelenght cutoff for latitudinal waves  : ',dy,' km'
+    end if
+
+    dx = mathpi/real(njcross-1,rkx)
+    dy = mathpi/real(nicross-1,rkx)
+
+    allocate(px(2*km), py(2*lm))
+    call getmem(bvx,jde1,jde2,1,2*km,'lowpass::bvx')
+    call getmem(bvy,ide1,ide2,1,2*lm,'lowpass::bvy')
+    call getmem(sx,ide1,ide2,1,2*km,'lowpass::sx')
+    call getmem(sy,jde1,jde2,1,2*lm,'lowpass::sy')
+    call getmem(sxg,ide1,ide2,1,2*km,'lowpass::sxg')
+    call getmem(syg,jde1,jde2,1,2*lm,'lowpass::syg')
+    do k = 1, 2*km
+      px(k) = exp(-(real(k,rkx)/real(km,rkx))**2)
+    end do
+    do l = 1, 2*lm
+      py(l) = exp(-(real(l,rkx)/real(lm,rkx))**2)
+    end do
+    do k = 1, 2*km
+      do j = jde1, jde2
+        bvx(j,k) = sqrt(2.0_rkx/real(jxm1,rkx)*px(k))*sin(k*(j-2)*dx)
+      end do
+    end do
+    do l = 1, 2*lm
+      do i = ide1, ide2
+        bvy(i,l) = sqrt(2.0_rkx/real(iym1,rkx)*py(l))*sin(l*(i-2)*dy)
+      end do
+    end do
+    deallocate(px,py)
+    cn0 = dtrad*rtb
+    do k = 1, kz
+      cnudge(k) = cn0 * min((gmeanz(k)/mo_h)**2, 1.0_rkx)
+    end do
+  end subroutine lowpass_init
+
+  subroutine lowpass_filter(j1,j2,i1,i2,jj1,jj2,ii1,ii2,f)
     implicit none
-    real(rkx), dimension(:), intent(inout) :: v
-    real(rkx), dimension(size(v)) :: swap
-    integer(ik4) :: nk, k, kk
-    swap = v
-    nk = size(v)
-    do k = 1, nk
-      kk = nk-k+1
-      v(k) = swap(kk)
+    integer(ik4), intent(in) :: j1, j2, i1, i2, jj1, jj2, ii1, ii2
+    real(rkx), pointer, contiguous, intent(inout), dimension(:,:) :: f
+    integer(ik4) :: i, j, k, l
+
+    do concurrent ( i = i1:i2, k = 1:2*km )
+      sx(i,k) = 0.0_rkx
+      do j = jj1, jj2
+        sx(i,k) = sx(i,k) + f(j,i)*bvx(j,k)
+      end do
     end do
-  end subroutine invert_top_bottom
+    call row_reduce(sx,sxg,i1,i2)
+    do concurrent ( j = j1:j2, i = i1:i2 )
+      f(j,i) = 0.0_rkx
+      do k = 1, 2*km
+        f(j,i) = f(j,i) + sxg(i,k)*bvx(j,k)
+      end do
+    end do
+    do concurrent ( j = j1:j2, l = 1:2*lm )
+      sy(j,l) = 0.0_rkx
+      do i = ii1, ii2
+        sy(j,l) = sy(j,l) + f(j,i)*bvy(i,l)
+      end do
+    end do
+    call column_reduce(sy,syg,j1,j2)
+    do concurrent ( j = j1:j2, i = i1:i2 )
+      f(j,i) = 0.0_rkx
+      do l = 1, 2*lm
+        f(j,i) = f(j,i) + syg(j,l)*bvy(i,l)
+      end do
+    end do
+  end subroutine lowpass_filter
+
+  subroutine mospectral_nudge(j1,j2,i1,i2,jj1,jj2,ii1,ii2,f,bnd)
+    implicit none
+    integer(ik4), intent(in) :: j1, j2, i1, i2, jj1, jj2, ii1, ii2
+    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: f
+    type(v3dbound), intent(in) :: bnd
+    real(rkx) :: x0, x1
+    integer(ik4) :: i, j, k
+
+    x1 = (xbctime + dt)*rtb
+    x0 = 1.0_rkx - x1
+
+    do k = 1, kz
+      do concurrent ( j = j1:j2, i = i1:i2 )
+        zn1(j,i) = (x0*bnd%b0(j,i,k)+x1*bnd%b1(j,i,k)) - f(j,i,k)
+      end do
+      call lowpass_filter(j1,j2,i1,i2,jj1,jj2,ii1,ii2,zn1)
+      do concurrent ( j = jj1:jj2, i = ii1:ii2 )
+        f(j,i,k) = f(j,i,k) + cnudge(k)*zn1(j,i)
+      end do
+    end do
+  end subroutine mospectral_nudge
+
+  subroutine morelax_fraction(j1,j2,i1,i2,ba,f,frac)
+    implicit none
+    integer(ik4) :: j1, j2, i1, i2
+    real(rkx), pointer, contiguous, intent(in), dimension(:,:,:) :: f
+    type(bound_area), intent(in) :: ba
+    real(rkx), intent(in) :: frac
+    integer(ik4) :: i, j, k, ib
+    real(rkx) :: xf
+#ifdef DEBUG
+    character(len=dbgslen) :: subroutine_name = 'morelax_fraction'
+    integer(ik4), save :: idindx = 0
+    call time_begin(subroutine_name,idindx)
+#endif
+
+    if ( .not. ba%havebound ) then
+#ifdef DEBUG
+      call time_end(subroutine_name,idindx)
+#endif
+      return
+    end if
+
+    do concurrent ( j = j1:j2, i = i1:i2, k = 1:kz )
+      ib = ba%ibnd(j,i)
+      if ( ib > 0 ) then
+        xf = hefc(ib,k)
+        f(j,i,k) = (1.0_rkx-xf) * f(j,i,k) + xf*f(j,i,k)*frac
+      end if
+    end do
+#ifdef DEBUG
+    call time_end(subroutine_name,idindx)
+#endif
+  end subroutine morelax_fraction
+
+  subroutine morelax_external(j1,j2,i1,i2,ba,f,bnd)
+    implicit none
+    integer(ik4) :: j1, j2, i1, i2
+    real(rkx), pointer, contiguous, intent(in), dimension(:,:,:) :: f
+    type(bound_area), intent(in) :: ba
+    type(v3dbound), intent(in) :: bnd
+    real(rkx) :: x0, x1
+    integer(ik4) :: i, j, k, ib
+    real(rkx) :: xf, fext
+#ifdef DEBUG
+    character(len=dbgslen) :: subroutine_name = 'morelax_external'
+    integer(ik4), save :: idindx = 0
+    call time_begin(subroutine_name,idindx)
+#endif
+
+    if ( .not. ba%havebound ) then
+#ifdef DEBUG
+      call time_end(subroutine_name,idindx)
+#endif
+      return
+    end if
+
+    x1 = (xbctime + dt)*rtb
+    x0 = 1.0_rkx - x1
+
+    do concurrent ( j = j1:j2, i = i1:i2, k = 1:kz )
+      ib = ba%ibnd(j,i)
+      if ( ib > 0 ) then
+        xf = hefc(ib,k)
+        fext = (x0*bnd%b0(j,i,k)+x1*bnd%b1(j,i,k))
+        f(j,i,k) = (1.0_rkx-xf) * f(j,i,k) + xf*fext
+      end if
+    end do
+#ifdef DEBUG
+    call time_end(subroutine_name,idindx)
+#endif
+  end subroutine morelax_external
+
+  subroutine setup_bdymask(j1,j2,i1,i2,mask,ba)
+    implicit none
+    integer(ik4), intent(in) :: j1, j2, i1, i2
+    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: mask
+    type(bound_area), intent(in) :: ba
+    integer(ik4) :: i, j, k, ib
+    do concurrent ( j = j1:j2, i = i1:i2, k = 1:kz )
+      ib = ba%ibnd(j,i)
+      if ( ib > 0 ) then
+        mask(j,i,k) = 0.25_rkx * (1.0_rkx - hefc(ib,k))
+      else
+        mask(j,i,k) = 1.0_rkx
+      end if
+    end do
+  end subroutine setup_bdymask
+
+  subroutine setup_bdywt(j1,j2,i1,i2,wt,ba)
+    implicit none
+    integer(ik4), intent(in) :: j1, j2, i1, i2
+    real(rkx), pointer, contiguous, intent(inout), dimension(:,:,:) :: wt
+    type(bound_area), intent(in) :: ba
+    integer(ik4) :: i, j, k, ib
+    do concurrent ( j = j1:j2, i = i1:i2, k = 1:kz )
+      ib = ba%ibnd(j,i)
+      if ( ib > 0 ) then
+        wt(j,i,k) = 1.0_rkx - hefc(ib,k)
+      else
+        wt(j,i,k) = 1.0_rkx
+      end if
+    end do
+  end subroutine setup_bdywt
+
+  subroutine motopnudge(t,u,v,w,wfac,dta)
+    implicit none
+    real(rkx), intent(in) :: dta, wfac
+    real(rkx), pointer, contiguous, intent(in), dimension(:,:,:) :: t, u, v, w
+    integer(ik4) :: i, j, k
+    real(rkx), parameter :: trtau = 1.0_rkx/(2.0_rkx*3600.0_rkx)
+    real(rkx), parameter :: wrtau = 1.0_rkx/(3600.0_rkx/4.0_rkx)
+    real(rkx) :: x0, x1, fext, xf
+
+    x1 = (xbctime + dt)*rtb
+    x0 = 1.0_rkx - x1
+
+    do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+      fext = wfac * w(j,i,2)
+      xf = wrtau * dta
+      w(j,i,2) = (1.0_rkx - xf) * w(j,i,2) + xf * fext
+    end do
+    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:nztop )
+      fext = x0*xtb%b0(j,i,k) + x1*xtb%b1(j,i,k)
+      xf = tnudge(k)*trtau*dta
+      t(j,i,k) = (1.0_rkx - xf) * t(j,i,k) + xf * fext
+    end do
+    do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:nztop )
+      fext = x0*dub%b0(j,i,k) + x1*dub%b1(j,i,k)
+      xf = tnudge(k)*trtau*dta
+      u(j,i,k) = (1.0_rkx - xf) * u(j,i,k) + xf * fext
+    end do
+    do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:nztop )
+      fext = x0*dvb%b0(j,i,k) + x1*dvb%b1(j,i,k)
+      xf = tnudge(k)*trtau*dta
+      v(j,i,k) = (1.0_rkx - xf) * v(j,i,k) + xf * fext
+    end do
+  end subroutine motopnudge
 
 end module mod_bdycod
 

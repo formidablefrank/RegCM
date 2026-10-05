@@ -23,10 +23,29 @@ module mod_dynparam
 #ifndef PNETCDF
   use netcdf
 #endif
+  use mpi_f08, only : mpi_comm
 
   implicit none
 
   private
+
+  integer, parameter :: regcm_magick = 19590209
+
+  ! ######################################################################
+  !           Hardcoded maximum to optimize memory for CUDA
+  ! ######################################################################
+  ! ECMWF has 137 levels.
+  ! MIROC-ESM has 80 levels.
+  ! Assume we will never go above this.
+  ! We keep this hardcoded fixed to allow caching in parallel code.
+  integer, parameter, public :: maxvert = 256
+  ! Maximum tracers.
+  ! We use a maximum number of 56 (MINE settings) as of 2026, September.
+  integer, parameter, public :: maxtracer = 64
+  !
+  ! ######################################################################
+  !           Hardcoded maximum to optimize memory for CUDA
+  ! ######################################################################
   !
   ! PARAMETER definitions
   !
@@ -137,8 +156,9 @@ module mod_dynparam
   ! nspgx-1,nspgd-1 represent the number of cross/dot point slices
   ! on the boundary sponge or relaxation boundary conditions.
 
-  integer(ik4), public :: nspgx = 12
-  integer(ik4), public :: nspgd = 12
+  logical, public :: bdy_use_lehmann = .false.
+  integer(ik4), public :: nspgx = 6
+  integer(ik4), public :: nspgd = 6
 
   real(rkx), public :: bdy_nm = -1.0_rkx ! 0.0033_rkx
   real(rkx), public :: bdy_dm = -1.0_rkx ! 0.0001_rkx
@@ -157,10 +177,20 @@ module mod_dynparam
 
   character(len=256), public :: cmip6_inp = &
               'https://esgf3.dkrz.de/thredds/dodsC'
-  character(len=16), public :: cmip6_model = 'MPI-ESM1-2-HR'
+  character(len=24), public :: cmip6_model = 'MPI-ESM1-2-HR'
   character(len=12), public :: cmip6_variant = 'r1i1p1f1'
   character(len=12), public :: cmip6_experiment = 'ssp585'
   character(len=12), public :: cmip6_grid = 'gn'
+
+  ! CMIP7 model namelist info
+
+  character(len=256), public :: cmip7_inp = 'cmip7'
+  character(len=24), public :: cmip7_model = 'EC-Earth3-ESM-1-1'
+  character(len=12), public :: cmip7_variant = 'r1i1p1f1'
+  character(len=12), public :: cmip7_experiment = 'HL-ext'
+  character(len=12), public :: cmip7_region = 'glb'
+  character(len=12), public :: cmip7_atmo_grid_label = 'g114'
+  character(len=12), public :: cmip7_ocn_grid_label = 'g102'
 
   ! PMIP4 model namelist info
 
@@ -201,6 +231,12 @@ module mod_dynparam
   real(rkx), public :: mo_ztop = 30000.0_rkx
   real(rkx), public :: mo_h = 8000.0_rkx
   real(rkx), public :: mo_a0 = 0.0_rkx
+  logical, public :: mo_divdamp = .true.
+  logical, public :: mo_spectral_nudge = .true.
+  logical, public :: mo_divfilter = .true.
+  logical, public :: mo_top_nudge = .true.
+  integer(ik4), public :: mo_nadv = 2
+  integer(ik4), public :: mo_nsound = 5
 
   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
   ! End of configureation. Below this point things are
@@ -306,7 +342,7 @@ module mod_dynparam
 
   !####################### MPI parameters ################################
 
-  integer(ik4), public :: mycomm
+  type(mpi_comm), public :: mycomm
   integer(ik4), public :: nproc, nprocshm
   integer(ik4), public :: myid, myidshm
   integer(ik4), public :: njxcpus, niycpus
@@ -406,7 +442,7 @@ module mod_dynparam
   character(len=256), public :: dirglob, inpglob
   character(len=256), public :: dirout
   character(len=256), public :: moist_filename
-  character(len=8)  , public :: tersrc, smsrc
+  character(len=8)  , public :: tersrc, texsrc, smsrc
 #ifdef NETCDF4_HDF5
   integer(ik4), public :: iomode = ior(nf90_clobber, nf90_netcdf4)
 #else
@@ -471,7 +507,7 @@ module mod_dynparam
   real(rkx), public :: perturb_frac_u
   real(rkx), public :: perturb_frac_v
 
-  logical, public :: lclm45lake = .false.
+  logical, public :: lclm45lake = .true.
 #ifdef CLM45
   logical, public :: enable_megan_emission = .false.
   logical, public :: enable_urban_landunit = .true.
@@ -481,6 +517,10 @@ module mod_dynparam
 #endif
 
   public :: initparam, init_fnestparam, init_globwindow
+  public :: init_random_number_generator
+#ifdef OPENACC
+  public :: init_gpu_random_number_generator
+#endif
 
   contains
 
@@ -491,24 +531,29 @@ module mod_dynparam
     integer(ik8) :: gdate1, gdate2
     integer(ik4) :: iresult
     integer(ik4) :: ipunit
+    integer(ik4) :: isp
 
     namelist /dimparam/ iy, jx, kz, dsmax, dsmin, nsg, njxcpus, niycpus
     namelist /coreparam/ idynamic
-    namelist /molochparam/ mo_a0, mo_ztop, mo_h
+    namelist /molochparam/ mo_a0, mo_ztop, mo_h, mo_divfilter, &
+      mo_divdamp, mo_spectral_nudge, mo_top_nudge, mo_nadv, mo_nsound
     namelist /geoparam/ iproj, ds, ptop, clat, clon, plat,    &
       plon, cntri, cntrj, truelatl, truelath, i_band, i_crm
     namelist /terrainparam/ domname, lresamp, smthbdy, nsmthbdy, &
       lakedpth, lsmoist, fudge_lnd, fudge_lnd_s, fudge_tex,      &
       fudge_tex_s, fudge_lak, fudge_lak_s, h2opct, h2ohgt,       &
       ismthlev, dirter, inpter, moist_filename, tersrc, smsrc,   &
-      roidem, lclm45lake
+      texsrc, roidem, lclm45lake
     namelist /debugparam/ debug_level, dbgfrq
-    namelist /boundaryparam/ nspgx, nspgd, high_nudge, &
-      medium_nudge, low_nudge, bdy_nm, bdy_dm
+    namelist /boundaryparam/ bdy_use_lehmann, nspgx, nspgd, &
+      high_nudge, medium_nudge, low_nudge, bdy_nm, bdy_dm
     namelist /globdatparam/ dattyp, chemtyp, ssttyp, gdate1, gdate2, &
       dirglob, inpglob, calendar, ibdyfrq, ensemble_run
     namelist /cmip6param/ cmip6_inp, cmip6_model, cmip6_experiment, &
       cmip6_variant, cmip6_grid
+    namelist /cmip7param/ cmip7_inp, cmip7_model, cmip7_experiment, &
+      cmip7_variant, cmip7_region, cmip7_atmo_grid_label, &
+      cmip7_ocn_grid_label
     namelist /pmip4param/ pmip4_inp, pmip4_model, pmip4_experiment, &
       pmip4_variant, pmip4_grid
     namelist /perturbparam/ lperturb_ts, perturb_frac_ts,         &
@@ -548,6 +593,12 @@ module mod_dynparam
     read(ipunit, nml=dimparam, iostat=iresult)
     if ( iresult /= 0 ) then
       write (stderr,*) 'Error reading dimparam namelist in ',trim(filename)
+      ierr = 2
+      return
+    end if
+    if ( maxvert < kz ) then
+      write (stderr,*) 'The maximum allowed vertical level number is ', &
+                        maxvert, ' levels.'
       ierr = 2
       return
     end if
@@ -723,12 +774,13 @@ module mod_dynparam
     dirglob = '../../Input'
     moist_filename = 'moist.nc'
     tersrc = 'GMTED'
+    texsrc = 'GLZB'
     smsrc = 'ESACCI'
 
     lresamp = .false.
     smthbdy = .false.
     nsmthbdy = 5
-    h2ohgt = .true.
+    h2ohgt = .false.
     h2opct = 50.0_rkx
     roidem = 0.5_rkx*sqrt(2.0_rkx)
     ismthlev = 1
@@ -752,8 +804,8 @@ module mod_dynparam
     ! Let us assume a "default" for the selected ds, not getting less
     ! than the OK number of points. If the domain is REALLY small,
     ! use 1/4 of the overall points, or AT LEAST 3 points...
-    nspgx = max(min(max(int(real(nspgx*50,rkx)/ds),nspgx),min(jx,iy)/4),3)
-    nspgd = max(min(max(int(real(nspgd*50,rkx)/ds),nspgd),min(jx,iy)/4),3)
+    nspgx = max(min(max(int(real(nspgx*50,rkx)/ds),nspgx),min(jx,iy)/4),6)
+    nspgd = max(min(max(int(real(nspgd*50,rkx)/ds),nspgd),min(jx,iy)/4),6)
     ! Anyway the user specify this...
     rewind(ipunit)
     read(ipunit, nml=boundaryparam, iostat=iresult)
@@ -761,8 +813,18 @@ module mod_dynparam
       ! We have defaults
     end if
     ! Just double check ;)
-    nspgx = max(nspgx,3)
-    nspgd = max(nspgd,3)
+    nspgx = max(nspgx,6)
+    nspgd = max(nspgd,6)
+    if ( idynamic == 3 .and. bdy_use_lehmann ) then
+      ! It must be a power of 2 + 2 points (first,last with weights 1,0)
+      nspgx = min(max(6, nint(20.0_rkx * (ds**(-0.35_rkx)))+1),34)
+      isp = 1
+      do while (isp < nspgx-2 )
+        isp = isp * 2
+      end do
+      nspgx = isp+2
+      nspgd = nspgx
+    end if
 
     ibdyfrq = 6 ! Convenient default
     dattyp = 'UNKNW'
@@ -783,6 +845,15 @@ module mod_dynparam
       read(ipunit, nml=cmip6param, iostat=iresult)
       if ( iresult /= 0 ) then
         write (stderr,*) 'Error reading cmip6param namelist in ',trim(filename)
+        ierr = 7
+        return
+      end if
+    end if
+    if ( dattyp == 'CMIP7' .or. ssttyp == 'CMIP7' ) then
+      rewind(ipunit)
+      read(ipunit, nml=cmip7param, iostat=iresult)
+      if ( iresult /= 0 ) then
+        write (stderr,*) 'Error reading cmip7param namelist in ',trim(filename)
         ierr = 7
         return
       end if
@@ -851,8 +922,54 @@ module mod_dynparam
 
     close(ipunit)
     ierr = 0
+    call init_random_number_generator( )
     return
   end subroutine initparam
+
+  subroutine init_random_number_generator
+    implicit none
+    integer :: nseed, i
+    integer, allocatable, dimension(:) :: seed
+
+    ! Initialize random number generator which may be needed by any program
+    call random_seed(size=nseed)
+    allocate(seed(nseed))
+    seed(:) = regcm_magick + myid*jx*iy + 37*[(i-1,i=1,nseed)]
+    call random_seed(put=seed)
+    deallocate(seed)
+  end subroutine init_random_number_generator
+
+#ifdef OPENACC
+  subroutine init_gpu_random_number_generator
+    use curand, only : curandGenerator, curandCreateGenerator, &
+                      curandSetPseudoRandomGeneratorSeed, &
+                      CURAND_RNG_PSEUDO_XORWOW, CURAND_STATUS_SUCCESS
+    use cutensorex, only : curandExSetCurandGenerator
+    implicit none
+    type(curandGenerator) :: generator
+    integer(ik8) :: seed
+    integer(ik4) :: istat
+
+    ! Seed the generator used by the cutensorex RANDOM_NUMBER overload.
+    ! This is separate from the Fortran intrinsic generator seeded above.
+    seed = int(regcm_magick,ik8) + int(myid,ik8)*int(jx,ik8)*int(iy,ik8)
+    istat = curandCreateGenerator(generator,CURAND_RNG_PSEUDO_XORWOW)
+    if ( istat /= CURAND_STATUS_SUCCESS ) then
+      write(stderr,*) 'Unable to create GPU random number generator: ',istat
+      stop 1
+    end if
+    istat = curandSetPseudoRandomGeneratorSeed(generator,seed)
+    if ( istat /= CURAND_STATUS_SUCCESS ) then
+      write(stderr,*) 'Unable to seed GPU random number generator: ',istat
+      stop 1
+    end if
+    istat = curandExSetCurandGenerator(generator)
+    if ( istat /= CURAND_STATUS_SUCCESS ) then
+      write(stderr,*) 'Unable to register GPU random number generator: ',istat
+      stop 1
+    end if
+  end subroutine init_gpu_random_number_generator
+#endif
 
   subroutine init_fnestparam(filename,coarse_outdir,coarse_domname)
     implicit none

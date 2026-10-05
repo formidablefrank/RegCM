@@ -61,8 +61,6 @@ module mod_init
   public :: init
 
   real(rkx), parameter :: mo_zfilt_fac = 0.8_rkx
-  real(rkx), parameter :: tlp = 50.0_rkx
-  real(rkx), parameter :: ts00 = 288.0_rkx
 
   contains
 
@@ -79,10 +77,12 @@ module mod_init
     implicit none
     integer(ik4) :: i, j, k, n
     real(rkx) :: rdnnsg
-    real(rkx) :: zzi, zfilt
+    real(rkx) :: zzi, zdgz, zh
     real(rkx), dimension(kzp1) :: ozprnt
     real(rkx), dimension(:,:,:), pointer :: tccn => null( )
     real(rk8) :: t_io0
+    real(rk8) :: np, meanz
+    real(rk8), dimension(kz) :: gmeanz
 #ifdef DEBUG
     character(len=dbgslen) :: subroutine_name = 'init'
     integer(ik4), save :: idindx = 0
@@ -101,10 +101,10 @@ module mod_init
       !
       if ( idynamic < 3 ) then
         do concurrent ( j = jde1:jde2, i = ide1:ide2, k = 1:kz )
-          atm1%u(j,i,k) = xub%b0(j,i,k)
-          atm1%v(j,i,k) = xvb%b0(j,i,k)
-          atm2%u(j,i,k) = xub%b0(j,i,k)
-          atm2%v(j,i,k) = xvb%b0(j,i,k)
+          atm1%u(j,i,k) = dub%b0(j,i,k)
+          atm1%v(j,i,k) = dvb%b0(j,i,k)
+          atm2%u(j,i,k) = dub%b0(j,i,k)
+          atm2%v(j,i,k) = dvb%b0(j,i,k)
         end do
         do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
           atm1%t(j,i,k) = xtb%b0(j,i,k)
@@ -118,13 +118,6 @@ module mod_init
               atm1%qx(j,i,k,iqc) = xlb%b0(j,i,k)
               atm2%qx(j,i,k,iqc) = xlb%b0(j,i,k)
             end do
-          else
-#ifndef RCEMIP
-            do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-              atm1%qx(j,i,k,iqc) = minqc*xpsb%b0(j,i)
-              atm2%qx(j,i,k,iqc) = minqc*xpsb%b0(j,i)
-            end do
-#endif
           end if
           if ( ipptls > 1 ) then
             if ( is_present_qi( ) ) then
@@ -132,13 +125,6 @@ module mod_init
                 atm1%qx(j,i,k,iqi) = xib%b0(j,i,k)
                 atm2%qx(j,i,k,iqi) = xib%b0(j,i,k)
               end do
-            else
-#ifndef RCEMIP
-              do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-                atm1%qx(j,i,k,iqi) = minqc*xpsb%b0(j,i)
-                atm2%qx(j,i,k,iqi) = minqc*xpsb%b0(j,i)
-              end do
-#endif
             end if
           end if
         end if
@@ -169,14 +155,16 @@ module mod_init
         call psc2psd(sfs%psb,sfs%psdotb)
         call exchange(sfs%psdotb,idif,jde1,jde2,ide1,ide2)
       else
-        do concurrent ( j = jce1:jce2, i = ide1:ide2, k = 1:kz )
-          mo_atm%v(j,i,k) = xvb%b0(j,i,k)
+        do concurrent ( j = jde1gb:jde2gb, i = ice1ga:ice2ga, k = 1:kz )
+          mo_atm%u(j,i,k) = dub%b0(j,i,k)
         end do
-        do concurrent ( j = jde1:jde2, i = ice1:ice2, k = 1:kz )
-          mo_atm%u(j,i,k) = xub%b0(j,i,k)
+        do concurrent ( j = jce1ga:jce2ga, i = ide1gb:ide2gb, k = 1:kz )
+          mo_atm%v(j,i,k) = dvb%b0(j,i,k)
         end do
+        call uvstagtox(mo_atm%u,mo_atm%v,mo_atm%ux,mo_atm%vx)
         do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
           mo_atm%t(j,i,k) = xtb%b0(j,i,k)
+          mo_atm%pai(j,i,k) = xpaib%b0(j,i,k)
           mo_atm%qx(j,i,k,iqv) = xqb%b0(j,i,k)
         end do
         if ( ipptls > 1 ) then
@@ -184,39 +172,23 @@ module mod_init
             do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
               mo_atm%qx(j,i,k,iqc) = xlb%b0(j,i,k)
             end do
-          else
-#ifndef RCEMIP
-            do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-              mo_atm%qx(j,i,k,iqc) = minqc
-            end do
-#endif
           end if
           if ( is_present_qi( ) ) then
             do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
               mo_atm%qx(j,i,k,iqi) = xib%b0(j,i,k)
             end do
-          else
-#ifndef RCEMIP
-            do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-              mo_atm%qx(j,i,k,iqi) = minqc
-            end do
-#endif
           end if
         else if ( ipptls == 1 ) then
           if ( is_present_qc( ) ) then
             do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
               mo_atm%qx(j,i,k,iqc) = xlb%b0(j,i,k)
             end do
-          else
-            do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-              mo_atm%qx(j,i,k,iqc) = minqc
-            end do
           end if
         end if
         do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
           mo_atm%tvirt(j,i,k) = mo_atm%t(j,i,k) * &
                            (d_one + ep1*mo_atm%qx(j,i,k,iqv))
-          mo_atm%pai(j,i,k) = xpaib%b0(j,i,k)
+          mo_atm%tetav(j,i,k) = mo_atm%tvirt(j,i,k)/mo_atm%pai(j,i,k)
         end do
         ! Compute pressure and density
         do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
@@ -225,15 +197,14 @@ module mod_init
         do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
           mo_atm%rho(j,i,k) = mo_atm%p(j,i,k)/(rgas* mo_atm%t(j,i,k))
         end do
+        zh = 0.5_rkx*mo_dzita
         do concurrent ( j = jce1:jce2, i = ice1:ice2 )
-          sfs%psa(j,i) = xpsb%b0(j,i)
+          zdgz = egrav*md_zeta(zh,mddom%ht(j,i),mo_ztop,mo_h,mo_a0)
+          sfs%psa(j,i) = mo_atm%p(j,i,kz) * &
+                exp(zdgz/(rgas*mo_atm%tvirt(j,i,kz)))
         end do
         do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
           mo_atm%qs(j,i,k) = pfwsat(mo_atm%t(j,i,k),mo_atm%p(j,i,k))
-        end do
-        do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-          ! Remove excessive supersaturation
-          mo_atm%qx(j,i,k,iqv) = min(mo_atm%qx(j,i,k,iqv),mo_atm%qs(j,i,k))
         end do
         do concurrent ( j = jce1:jce2, i = ice1:ice2 )
           mo_atm%pf(j,i,kzp1) = sfs%psa(j,i)
@@ -551,6 +522,7 @@ module mod_init
         sfs%rah1 = rah_io
         sfs%br = br_io
         sfs%q2m = q2m_io
+        sfs%t2m = t2m_io
         sfs%u10m = u10m_io
         sfs%v10m = v10m_io
         sfs%w10m = w10m_io
@@ -744,6 +716,7 @@ module mod_init
         call grid_distribute(rah_io,sfs%rah1,jci1,jci2,ici1,ici2)
         call grid_distribute(br_io,sfs%br,jci1,jci2,ici1,ici2)
         call grid_distribute(q2m_io,sfs%q2m,jci1,jci2,ici1,ici2)
+        call grid_distribute(t2m_io,sfs%t2m,jci1,jci2,ici1,ici2)
         call grid_distribute(u10m_io,sfs%u10m,jci1,jci2,ici1,ici2)
         call grid_distribute(v10m_io,sfs%v10m,jci1,jci2,ici1,ici2)
         call grid_distribute(w10m_io,sfs%w10m,jci1,jci2,ici1,ici2)
@@ -977,27 +950,11 @@ module mod_init
         mo_atm%qs(j,i,k) = pfwsat(mo_atm%t(j,i,k),mo_atm%p(j,i,k))
         mo_atm%rho(j,i,k) = mo_atm%p(j,i,k)/(rgas*mo_atm%t(j,i,k))
       end do
-      if ( ipptls > 0 ) then
-        if ( ipptls > 1 ) then
-          do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-            mo_atm%tvirt(j,i,k) = mo_atm%t(j,i,k) * &
-                       (d_one + ep1*mo_atm%qx(j,i,k,iqv) - &
-                        mo_atm%qx(j,i,k,iqc) - mo_atm%qx(j,i,k,iqi) - &
-                        mo_atm%qx(j,i,k,iqr) - mo_atm%qx(j,i,k,iqs))
-          end do
-        else
-          do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-            mo_atm%tvirt(j,i,k) = mo_atm%t(j,i,k) * &
-                               (d_one + ep1*mo_atm%qx(j,i,k,iqv) - &
-                                mo_atm%qx(j,i,k,iqc))
-          end do
-        end if
-      else
-        do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-          mo_atm%tvirt(j,i,k) = mo_atm%t(j,i,k) * &
-                             (d_one + ep1*mo_atm%qx(j,i,k,iqv))
-        end do
-      end if
+      do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
+        mo_atm%tvirt(j,i,k) = mo_atm%t(j,i,k) * &
+                           (d_one + ep1*mo_atm%qx(j,i,k,iqv))
+        mo_atm%tetav(j,i,k) = mo_atm%tvirt(j,i,k)/mo_atm%pai(j,i,k)
+      end do
       do concurrent ( j = jce1:jce2, i = ice1:ice2 )
         mo_atm%pf(j,i,kzp1) = sfs%psa(j,i)
       end do
@@ -1053,20 +1010,23 @@ module mod_init
     ! Initialize the Surface Model
     !
     if ( idynamic == 3 ) then
-      if ( mo_nzfilt > 0 ) then
-        ! Sponge layer at the top of the atmosphere
-        zfilt = (kzp1-mo_nzfilt)*mo_dzita
-        do k = 1, kz
-          if ( k > mo_nzfilt ) then
-            ffilt(k) = d_zero
-          else
-            zzi = (mo_dzita*(kzp1-k)-zfilt)/(mo_ztop-zfilt)
-            ffilt(k) = mo_zfilt_fac*sin(d_half*mathpi*zzi)**2
-          end if
+      np = real(njcross*nicross,rk8)
+      do k = 1, kz
+        meanz = 0.0_rkx
+        do concurrent ( j = jce1:jce2, i = ice1:ice2 )
+          meanz = meanz + real(mo_atm%zeta(j,i,k),rk8)/np
         end do
-      else
-        ffilt(:) = d_zero
-      end if
+        call sumall(meanz,gmeanz(k))
+      end do
+      ! Sponge layer at the top of the atmosphere
+      do k = 1, kz
+        if ( gmeanz(k) < 18000.0_rkx ) then
+          ffilt(k) = d_zero
+        else
+          zzi = (gmeanz(k)-18000.0_rkx)/(mo_ztop-18000.0_rkx)
+          ffilt(k) = mo_zfilt_fac*sin(d_half*mathpi*zzi)**2
+        end if
+      end do
     end if
     call initialize_surface_model
     if ( idynamic /= 3 ) then
@@ -1096,6 +1056,42 @@ module mod_init
 #endif
 
   end subroutine init
+
+  subroutine uvstagtox(u,v,ux,vx)
+    implicit none
+    real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: u, v
+    real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: ux, vx
+    integer(ik4) :: i, j, k
+
+    do concurrent ( j = jci1:jci2, i = ice1:ice2, k = 1:kz )
+      ux(j,i,k) = 0.5625_rkx * (u(j+1,i,k)+u(j,i,k)) - &
+                  0.0625_rkx * (u(j+2,i,k)+u(j-1,i,k))
+    end do
+    if ( ma%has_bdyleft ) then
+      do concurrent ( i = ice1:ice2, k = 1:kz )
+        ux(jce1,i,k) = 0.5_rkx * (u(jde1,i,k)+u(jdi1,i,k))
+      end do
+    end if
+    if ( ma%has_bdyright ) then
+      do concurrent ( i = ice1:ice2, k = 1:kz )
+        ux(jce2,i,k) = 0.5_rkx * (u(jde2,i,k)+u(jdi2,i,k))
+      end do
+    end if
+    do concurrent ( j = jce1:jce2, i = ici1:ici2, k = 1:kz )
+      vx(j,i,k) = 0.5625_rkx * (v(j,i+1,k)+v(j,i,k)) - &
+                  0.0625_rkx * (v(j,i+2,k)+v(j,i-1,k))
+    end do
+    if ( ma%has_bdybottom ) then
+      do concurrent ( j = jce1:jce2, k = 1:kz )
+        vx(j,ice1,k) = 0.5_rkx * (v(j,ide1,k)+v(j,idi1,k))
+      end do
+    end if
+    if ( ma%has_bdytop ) then
+      do concurrent ( j = jce1:jce2, k = 1:kz )
+        vx(j,ice2,k) = 0.5_rkx * (v(j,ide2,k)+v(j,idi2,k))
+      end do
+    end if
+  end subroutine uvstagtox
 
 end module mod_init
 

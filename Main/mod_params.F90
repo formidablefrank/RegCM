@@ -91,12 +91,12 @@ module mod_params
     namelist /timeparam/ dtrad, dtsrf, dtcum, dtche, dtabem, dt
 
     namelist /outparam/ prestr, ifsave, ifatm, ifrad, ifsrf, ifsub, &
-      iflak, ifshf, ifsts, ifchem, ifopt, outnwf, savfrq, atmfrq, &
-      srffrq, subfrq, lakfrq, radfrq, chemfrq ,optfrq, dirout,       &
-      uvrotate, enable_atm_vars, enable_srf_vars, enable_rad_vars,    &
-      enable_sub_vars, enable_sts_vars, enable_lak_vars,               &
-      enable_opt_vars, enable_che_vars, enable_shf_vars,               &
-      lsync, idiag, icosp, ifcordex, chechgact,                      &
+      iflak, ifshf, ifsts, ifchem, ifopt, outnwf, savfrq, atmfrq,   &
+      srffrq, subfrq, lakfrq, radfrq, chemfrq ,optfrq, dirout,      &
+      uvrotate, enable_atm_vars, enable_srf_vars, enable_rad_vars,  &
+      enable_sub_vars, enable_sts_vars, enable_lak_vars,            &
+      enable_opt_vars, enable_che_vars, enable_shf_vars,            &
+      lsync, idiag, icosp, ifcordex, chechgact, diaghfs, diaghf,    &
       do_parallel_netcdf_in, do_parallel_netcdf_out
 
     namelist /physicsparam/ ibltyp, iboudy, isladvec, iqmsl,       &
@@ -109,14 +109,13 @@ module mod_params
       irceideal, year_offset, radclimpath, ioasiscpl, lconst2050
 
     namelist /dynparam/ gnu1, gnu2, diffu_hgtf, ckh, adyndif, &
-      upstream_mode, uoffc, stability_enhance, t_extrema,      &
+      upstream_mode, uoffc, stability_enhance, t_extrema,     &
       q_rel_extrema
 
     namelist /hydroparam/ nsplit, lstand
 
-    namelist /nonhydroparam/ ifupr, nhbet, nhxkd,       &
-      ifrayd, rayndamp, rayalpha0, rayhd, itopnudge,  &
-      mo_divfilter, mo_anu2, mo_nadv, mo_nsound, mo_nzfilt
+    namelist /nonhydroparam/ ifupr, nhbet, nhxkd,    &
+      ifrayd, rayndamp, rayalpha0, rayhd, itopnudge
 
     namelist /rrtmparam/ inflgsw, iceflgsw, liqflgsw, inflglw,    &
       iceflglw, liqflglw, icld, irng, imcica, nradfo, rrtm_extend
@@ -128,41 +127,43 @@ module mod_params
     namelist /subexparam/ qck1land, qck1oce, gulland, guloce,  &
       cevaplnd, cevapoce, caccrlnd, caccroce, conf
 
-    namelist /microparam/ stats, budget_compute, nssopt,  &
-      iautoconv, vfqr, vfqi, vfqs, auto_rate_khair,     &
+    namelist /microparam/ stats, budget_compute, nssopt, &
+      iautoconv, vfqr, vfqi, vfqs, auto_rate_khair,      &
       auto_rate_kessl, auto_rate_klepi, rkconv, skconv,  &
       rcovpmin, rpecons, rcldiff
 
-    namelist /grellparam/ igcc, shrmin, shrmax, edtmin, &
-      edtmax, edtmino, edtmaxo, edtminx, edtmaxx, pbcmax,    &
-      mincld, htmin, htmax, skbmax, dtauc, shrmin_ocn,        &
-      shrmax_ocn, edtmin_ocn, edtmax_ocn, edtmino_ocn,           &
+    namelist /grellparam/ igcc, shrmin, shrmax, edtmin,   &
+      edtmax, edtmino, edtmaxo, edtminx, edtmaxx, pbcmax, &
+      mincld, htmin, htmax, skbmax, dtauc, shrmin_ocn,    &
+      shrmax_ocn, edtmin_ocn, edtmax_ocn, edtmino_ocn,    &
       edtmaxo_ocn, edtminx_ocn, edtmaxx_ocn
 
     namelist /emanparam/ minorig, elcrit_ocn, elcrit_lnd, tlcrit, &
-      entp, sigd, sigs, omtrain, omtsnow, coeffr, coeffs, cu, &
-      betae, dtmax, alphae, damp, epmax_ocn, epmax_lnd,         &
+      entp, sigd, sigs, omtrain, omtsnow, coeffr, coeffs, cu,     &
+      betae, dtmax, alphae, damp, epmax_ocn, epmax_lnd,           &
       istochastic
 
     namelist /emanstochastic/ epmax_lnd_min, epmax_lnd_max, &
-      elcrit_lnd_min, elcrit_lnd_max,                       &
-      sigs_min, sigs_max, sigd_min, sigd_max
+      elcrit_lnd_min, elcrit_lnd_max, sigs_min, sigs_max,   &
+      sigd_min, sigd_max
 
     namelist /tiedtkeparam/ iconv, entrmax, entrdd, entrpen_lnd, &
-      entrpen_ocn, entrscv, entrmid, cprcon, detrpen_lnd,       &
-      detrpen_ocn, entshalp, rcuc_lnd, rcuc_ocn, rcpec_lnd,     &
-      rcpec_ocn, rhebc_lnd, rhebc_ocn, rprc_ocn, rprc_lnd,      &
-      revap_lnd, revap_ocn, cmtcape, lmfpen, lmfmid, lmfdd,    &
-      lepcld, lmfdudv, lmfscv, lmfuvdis, lmftrac, lmfsmooth,   &
+      entrpen_ocn, entrscv, entrmid, cprcon, detrpen_lnd,        &
+      detrpen_ocn, entshalp, rcuc_lnd, rcuc_ocn, rcpec_lnd,      &
+      rcpec_ocn, rhebc_lnd, rhebc_ocn, rprc_ocn, rprc_lnd,       &
+      revap_lnd, revap_ocn, cmtcape, lmfpen, lmfmid, lmfdd,      &
+      lepcld, lmfdudv, lmfscv, lmfuvdis, lmftrac, lmfsmooth,     &
       lmfwstar
 
     namelist /kfparam/ kf_min_pef, kf_max_pef, kf_entrate, kf_dpp, &
       kf_min_dtcape, kf_max_dtcape, kf_tkemax, kf_convrate,        &
-      kf_wthreshold
+      kf_wthreshold, istochastic
+
+    namelist /kfstochastic/ rad_sigma, rad_min, rad_max
 
     namelist /chemparam/ chemsimtype, ichremlsc, ichremcvc, ichdrdepo, &
-      ichcumtra, ichsolver, idirect, iindirect, ichdustemd,           &
-      ichdiag, ichsursrc, ichebdy, rdstemfac, ichjphcld, ichbion,    &
+      ichcumtra, ichsolver, idirect, iindirect, ichdustemd,            &
+      ichdiag, ichsursrc, ichebdy, rdstemfac, ichjphcld, ichbion,      &
       ismoke, rocemfac, ichlinox, isnowdark, ichdustparam, ichecold,   &
       carb_aging_control
 
@@ -214,8 +215,8 @@ module mod_params
       sst_restore_timescale, mixed_layer_depth
 
     namelist /tweakparam/ itweak_temperature, itweak_solar_irradiance, &
-            itweak_sst, itweak_greenhouse_gases, temperature_tweak,   &
-            sst_tweak, solar_tweak, gas_tweak_factors
+             itweak_sst, itweak_greenhouse_gases, temperature_tweak,   &
+             sst_tweak, solar_tweak, gas_tweak_factors
 
 #ifdef DEBUG
     call time_begin(subroutine_name,idindx)
@@ -278,6 +279,8 @@ module mod_params
     do_parallel_netcdf_in = .false.
     do_parallel_netcdf_out = .false.
     chechgact = .false.
+    diaghfs = -1
+    diaghf = -1.0_rkx
     idiag = 0
     icosp = 0
     !
@@ -344,11 +347,6 @@ module mod_params
     rayndamp = 5
     rayalpha0 = 1.0_rkx/86400.0_rkx
     rayhd = 10000.0_rkx
-    mo_nadv = 3
-    mo_nsound = 5
-    mo_divfilter = .true.
-    mo_anu2 = 0.6_rkx
-    mo_nzfilt = kz/3
     !
     ! Rrtm radiation param ;
     !
@@ -379,20 +377,15 @@ module mod_params
     !
     ! Cloud fraction control algorithm
     !
-    ncld      = 1        ! # of bottom model levels with no clouds (rad only)
-    rhmax     = 1.01_rkx   ! RH at whicn FCC = 1.0
+    ncld      = 1          ! # of bottom model levels with no clouds (rad only)
+    rhmax     = 1.00_rkx   ! RH at whicn FCC = 1.0
     rhmin     = 0.01_rkx   ! RH min value
-    rh0land   = 0.80_rkx   ! Relative humidity threshold for land
-    rh0oce    = 0.90_rkx   ! Relative humidity threshold for ocean
+    rh0land   = 0.85_rkx   ! Relative humidity threshold for land at surface
+    rh0oce    = 0.85_rkx   ! Relative humidity threshold for ocean at surface
     tc0       = 238.0_rkx  ! Below this temp, rh0 begins to approach unity
     cllwcv    = 0.3e-3_rkx ! Cloud liquid water content for convective precip.
-#ifdef RCEMIP
-    clfrcvmax = 1.00_rkx   ! Max cloud fractional cover for convective precip.
+    clfrcvmax = 0.60_rkx   ! Max cloud fractional cover for convective precip.
     cftotmax  = 1.00_rkx   ! Max total cover cloud fraction for radiation
-#else
-    clfrcvmax = 0.75_rkx   ! Max cloud fractional cover for convective precip.
-    cftotmax  = 0.75_rkx   ! Max total cover cloud fraction for radiation
-#endif
     k2_const  = 500.0_rkx  ! K2 CF factor relation with updraft mass flux
     kfac_shal = 0.07_rkx   ! Conv. cf factor in relation with updraft mass flux
     kfac_deep = 0.14_rkx   ! Conv. cf factor in relation with updraft mass flux
@@ -528,6 +521,9 @@ module mod_params
     kf_tkemax = 5.0_rkx   ! Maximum turbolent kinetic energy in sub cloud layer
     kf_min_dtcape = 1800.0_rkx ! Consumption time of CAPE low limit
     kf_max_dtcape = 3600.0_rkx ! Consumption time of CAPE high limit
+    rad_sigma = 0.0_rkx ! Deterministic
+    rad_min = 1000.0_rkx ! Temporal number (Needs revision)
+    rad_max = 2000.0_rkx ! Temporal number (Needs revision)
     !
     ! uwparam ;
     ! Original settings from Travis O'Brian
@@ -541,8 +537,8 @@ module mod_params
     ! holtslagparam ;
     ! Settings from C. Torma
     !
-    ricr_ocn = 0.25_rkx
-    ricr_lnd = 0.25_rkx
+    ricr_ocn = 0.275_rkx
+    ricr_lnd = 0.250_rkx
     zhnew_fac = 0.25_rkx
     ifaholt = 0
     ifaholtth10 = 2
@@ -880,10 +876,10 @@ module mod_params
         write(stdout,*) 'Read cldparam OK'
 #endif
       end if
-      if ( cftotmax < 0.0 ) then
-        cftotmax = 0.1_rkx
-      else if ( cftotmax > 1.0_rkx ) then
-        cftotmax = 1.00_rkx
+      if ( cftotmax <= 0.0 .or. cftotmax > 1.0_rkx ) then
+        write(stderr, *) 'Error in settings: cftotmax = ',cftotmax
+        call fatal(__FILE__,__LINE__, &
+                     'MAXIMUM CLOUD FRACTION ERROR')
       end if
 
       if ( ipptls == 1 ) then
@@ -982,6 +978,16 @@ module mod_params
         if ( kf_tkemax < 3.0_rkx ) then
           write(stdout,*) 'Resetting kf_tkemax to 3 m2 s-2'
           kf_tkemax = 3.0_rkx
+        end if
+
+        if ( istochastic == 1 ) then
+          rewind(ipunit)
+          read (ipunit, nml=kfstochastic, iostat=iretval, err=113)
+          if ( iretval /= 0 ) then
+            write(stdout, *) 'No kfstochastic namelist'
+            write(stdout, *) 'Setting KF radius to deterministic'
+            istochastic = 0
+          end if
         end if
       end if
       if ( iocnflx < 0 .or. iocnflx > 3 ) then
@@ -1232,25 +1238,25 @@ module mod_params
       if ( dtrad < dt ) dtrad = dt
       if ( dtabem < dt ) dtabem = dt
 
-      dtsrf = int(dtsrf / dt) * dt
+      dtsrf = ceiling(dtsrf / dt) * dt
       do while ( mod(minfrq,dtsrf) > d_zero )
         dtsrf = dtsrf - dt
       end do
 
-      dtcum = int(dtcum / dt) * dt
+      dtcum = ceiling(dtcum / dt) * dt
       do while ( mod(minfrq,dtcum) > d_zero )
         dtcum = dtcum - dt
       end do
       dtcum = max(int(dtcum / (0.5_rkx*dtsrf)),1) * (0.5_rkx*dtsrf)
 
-      dtrad = int(dtrad / dt) * dt
+      dtrad = ceiling(dtrad / dt) * dt
       do while ( mod(minfrq,dtrad) > d_zero )
         dtrad = dtrad - dt
       end do
       dtrad = max(int(dtrad / (3.0_rkx*dtsrf)),1) * (3.0_rkx*dtsrf)
       dtabem = max(int(dtabem / (36_rkx*dtrad)),1) * (36.0_rkx*dtrad)
 
-      dtche = int(dtche / dt) * dt
+      dtche = ceiling(dtche / dt) * dt
 
       if ( iseaice == 1 ) then
         select case (ssttyp)
@@ -1318,6 +1324,8 @@ module mod_params
     call bcast(lsync)
     call bcast(uvrotate)
     call bcast(idiag)
+    call bcast(diaghfs)
+    call bcast(diaghf)
     call bcast(icosp)
     call bcast(do_parallel_netcdf_in)
     call bcast(do_parallel_netcdf_out)
@@ -1385,11 +1393,6 @@ module mod_params
                    'MOLOCH DOES NOT WORK WITH KUO')
       end if
       ! Moloch paramters here
-      call bcast(mo_divfilter)
-      call bcast(mo_anu2)
-      call bcast(mo_nzfilt)
-      call bcast(mo_nadv)
-      call bcast(mo_nsound)
       call bcast(ifrayd)
       call bcast(rayndamp)
       call bcast(rayalpha0)
@@ -1408,19 +1411,6 @@ module mod_params
     else
       call bcast(nsplit)
       call bcast(lstand)
-    end if
-
-    if ( iboudy == 4 ) then
-      nspgd = max(6,nspgd)
-      nspgx = max(6,nspgx)
-    end if
-    if ( idynamic == 3 ) then
-      if ( nspgd /= nspgx ) then
-        if ( myid == italk ) then
-          write(stderr,*) 'Using nspgx value for nspgd in MOLOCH code'
-        end if
-        nspgd = nspgx
-      end if
     end if
 
     ! Check if really do output
@@ -1867,6 +1857,12 @@ module mod_params
       call bcast(kf_min_dtcape)
       call bcast(kf_max_dtcape)
       call bcast(kf_tkemax)
+      call bcast(istochastic)
+      if ( istochastic == 1 ) then
+        call bcast(rad_sigma)
+        call bcast(rad_min)
+        call bcast(rad_max)
+      end if
     end if
 
     if ( ibltyp == 1 ) then
@@ -1940,7 +1936,6 @@ module mod_params
       ntr = aerclima_ntr
       nbin = aerclima_nbin
     end if
-
     !
     ! ALLOCATE NEEDED SPACE
     !
@@ -2157,11 +2152,14 @@ module mod_params
                             mddom%msfx,mddom%msfd,mddom%msfu,mddom%msfv,   &
                             mddom%coriol,mddom%snowam,mddom%smoist,        &
                             mddom%rmoist,mddom%rts,mddom%dhlake,           &
-                            base_state_ts0)
+                            base_state_ts0,mddom%htu,mddom%htv,            &
+                            mddom%rlat,mddom%rlon)
     end if
     if ( moloch_do_test_1 ) then
       ifrayd = 0
       mddom%ht = 0.0_rkx
+      mddom%htu = 0.0_rkx
+      mddom%htv = 0.0_rkx
       mddom%lndcat = 15.0_rkx
       mddom%lndtex = 14.0_rkx
       mddom%mask = 0.0_rkx
@@ -2170,6 +2168,8 @@ module mod_params
       !mddom%ht(jde1:jde2,ide1:ide2) = 100.0_rkx * &
       !              abs(sin(mddom%xlat(jde1:jde2,ide1:ide2)*degrad))
       mddom%ht = 0.0_rkx
+      mddom%htu = 0.0_rkx
+      mddom%htv = 0.0_rkx
       mddom%lndcat = 15.0_rkx
       mddom%lndtex = 14.0_rkx
       mddom%mask = 0.0_rkx
@@ -2211,30 +2211,39 @@ module mod_params
            ' Courant number of horizontal sound waves = ', mo_c2
       end if
     end if
-
     !
     ! Calculate boundary areas per processor
     !
-    call setup_boundaries(cross,cross,ba_cr)
     if ( idynamic == 3 ) then
-      call setup_boundaries(dot,cross,ba_ut)
-      call setup_boundaries(cross,dot,ba_vt)
-    else
+      if ( myid == italk ) then
+        write(stdout,'(a,i2,a)') ' Using nspgx = ',nspgx,' in MOLOCH code'
+        write(stdout,'(a,i2,a)') ' Boundary effect on ',nspgx-2, &
+          ' point in the output files.'
+        if ( bdy_use_lehmann ) then
+          write(stdout,'(a)') ' Using Lehmann boundary optimal coefficients.'
+        end if
+      end if
+    end if
+
+    call setup_boundaries(cross,cross,ba_cr)
+    if ( idynamic /= 3 ) then
       call setup_boundaries(dot,dot,ba_dt)
+    else
+      call setup_boundaries(dot,cross,ba_ud)
+      call setup_boundaries(cross,dot,ba_vd)
     end if
 
     call allocate_v2dbound(xpsb,cross)
     call allocate_v2dbound(xtsb,cross)
     call allocate_v3dbound(xtb,kz,cross)
     call allocate_v3dbound(xqb,kz,cross)
-    call allocate_v3dbound(xub,kz,dot)
-    call allocate_v3dbound(xvb,kz,dot)
+    call allocate_v3dbound(dub,kz,dot)
+    call allocate_v3dbound(dvb,kz,dot)
     if ( idynamic == 2 ) then
       call allocate_v3dbound(xppb,kz,cross)
       call allocate_v3dbound(xwwb,kzp1,cross)
     else if ( idynamic == 3 ) then
       call allocate_v3dbound(xpaib,kz,cross)
-      call allocate_v3dbound(xthb,kz,cross)
     end if
 
     if ( myid == italk ) then
@@ -2308,10 +2317,12 @@ module mod_params
       end if
 
       write(stdout,*) 'Physical Parameterizations'
-      write(stdout,'(a,i2)') '  Lateral Boundary conditions : ', iboudy
-      write(stdout,'(a,i2)') '  Semi-Lagrangian Advection   : ', isladvec
-      if ( isladvec == 1 ) then
-        write(stdout,'(a,i2)') '  QMSL algorithm used         : ', iqmsl
+      if ( idynamic /= 3 ) then
+        write(stdout,'(a,i2)') '  Lateral Boundary conditions : ', iboudy
+        write(stdout,'(a,i2)') '  Semi-Lagrangian Advection   : ', isladvec
+        if ( isladvec == 1 ) then
+          write(stdout,'(a,i2)') '  QMSL algorithm used         : ', iqmsl
+        end if
       end if
       if ( any(icup == -1) ) then
         icup(:) = -1
@@ -2346,11 +2357,13 @@ module mod_params
       write(stdout,*) 'Boundary Pameterizations'
       write(stdout,'(a,i3)') '  Num. of bndy points cross  : ', nspgx
       write(stdout,'(a,i3)') '  Num. of bndy points dot    : ', nspgd
-      write(stdout,'(a,f9.6)') '  Nudge value high range     : ', high_nudge
-      write(stdout,'(a,f9.6)') '  Nudge value medium range   : ', medium_nudge
-      write(stdout,'(a,f9.6)') '  Nudge value low range      : ', low_nudge
-      write(stdout,'(a,f9.6)') '  Nm paramter                : ', bdy_nm
-      write(stdout,'(a,f9.6)') '  Dm paramter                : ', bdy_dm
+      if ( idynamic /= 3 ) then
+        write(stdout,'(a,f9.6)') '  Nudge value high range     : ', high_nudge
+        write(stdout,'(a,f9.6)') '  Nudge value medium range   : ', medium_nudge
+        write(stdout,'(a,f9.6)') '  Nudge value low range      : ', low_nudge
+        write(stdout,'(a,f9.6)') '  Nm paramter                : ', bdy_nm
+        write(stdout,'(a,f9.6)') '  Dm paramter                : ', bdy_dm
+      end if
 #endif
 #ifdef CLM
       write(stdout,*) 'CLM Pameterizations'
@@ -2419,7 +2432,12 @@ module mod_params
     do concurrent ( j = jde1:jde2, i = ide1:ide2 )
       mddom%ht(j,i)   = mddom%ht(j,i)*egrav
     end do
-    if ( idynamic /= 3 ) then
+    if ( idynamic == 3 ) then
+      do concurrent ( j = jde1:jde2, i = ide1:ide2 )
+        mddom%htu(j,i) = mddom%htu(j,i)*egrav
+        mddom%htv(j,i) = mddom%htv(j,i)*egrav
+      end do
+    else
       do concurrent ( j = jde1:jde2, i = ide1:ide2 )
         mddom%msfd(j,i) = d_one/mddom%msfd(j,i)
         mddom%msfx(j,i) = d_one/mddom%msfx(j,i)
@@ -2499,11 +2517,6 @@ module mod_params
       call allocate_mod_slabocean
       call init_slabocean(sfs,mddom%lndcat,fsw,flw,mddom%xlon,mddom%xlat)
     end if
-    !
-    ! Setup Boundary condition routines.
-    !
-    call setup_bdycon
-    if ( ichem == 1 ) call setup_che_bdycon
 
     if ( idynamic == 2 ) then
       call make_reference_atmosphere
@@ -2511,10 +2524,17 @@ module mod_params
     else if ( idynamic == 3 ) then
       call compute_moloch_static
     end if
+    !
+    ! Setup Boundary condition routines.
+    !
+    call setup_bdycon
+    if ( ichem == 1 ) call setup_che_bdycon
 
-    if ( iboudy < 0 .or. iboudy > 6 ) then
-      call fatal(__FILE__,__LINE__, &
-                 'UNSUPPORTED BDY SCHEME.')
+    if ( idynamic /= 3 ) then
+      if ( iboudy < 0 .or. iboudy > 6 ) then
+        call fatal(__FILE__,__LINE__, &
+                   'UNSUPPORTED BDY SCHEME.')
+      end if
     end if
 
     if ( myid == italk ) then
@@ -2939,23 +2959,23 @@ module mod_params
       write(stdout,'(a,f5.0,a)') &
         ' The radiation is computed every ',dtrad/60.0_rkx,' minutes.'
 
-      if ( iboudy == 0 ) then
-        write(stdout,*) 'The lateral boundary conditions are fixed.'
-      else if ( iboudy == 1 ) then
-        write(stdout,*) 'Relaxation boundary conditions (linear method)'
-      else if ( iboudy == 2 ) then
-        write(stdout,*) 'Time dependent boundary conditions are used.'
-      else if ( iboudy == 3 ) then
-        write(stdout,*) 'Inflow/outflow boundary conditions are used.'
-      else if ( iboudy == 4 ) then
-        write(stdout,*) 'Sponge boundary conditions are used.'
-      else if ( iboudy == 5 ) then
-        write(stdout,*) 'Relaxation boundary conditions (exponential method)'
-      else if ( iboudy == 6 ) then
-        write(stdout,*) 'Relaxation boundary conditions (sinusoidal method)'
-      end if
-
       if ( idynamic /= 3 ) then
+        if ( iboudy == 0 ) then
+          write(stdout,*) 'The lateral boundary conditions are fixed.'
+        else if ( iboudy == 1 ) then
+          write(stdout,*) 'Relaxation boundary conditions (linear method)'
+        else if ( iboudy == 2 ) then
+          write(stdout,*) 'Time dependent boundary conditions are used.'
+        else if ( iboudy == 3 ) then
+          write(stdout,*) 'Inflow/outflow boundary conditions are used.'
+        else if ( iboudy == 4 ) then
+          write(stdout,*) 'Sponge boundary conditions are used.'
+        else if ( iboudy == 5 ) then
+          write(stdout,*) 'Relaxation boundary conditions (exponential method)'
+        else if ( iboudy == 6 ) then
+          write(stdout,*) 'Relaxation boundary conditions (sinusoidal method)'
+        end if
+
         write(stdout,'(a,7x,a,11x,a,6x,a,7x,a,7x,a,9x,a)') '# k','sigma','a',&
           'dsigma','twt(1)','twt(2)','qcon'
 
@@ -3291,41 +3311,61 @@ module mod_params
       subroutine compute_moloch_static
         implicit none
         integer(ik4) :: i, j
-        call exchange_lr(mddom%msfu,1,jde1,jde2,ide1,ide2)
-        call exchange_bt(mddom%msfv,1,jde1,jde2,ide1,ide2)
-        do concurrent ( j = jdi1:jdi2, i = ice1:ice2 )
-          mddom%hx(j,i) = (mddom%ht(j,i) - mddom%ht(j-1,i)) * &
-                           mddom%msfu(j,i) * rdx * regrav
+        call exchange_lrbt(mddom%msfx,1,jde1,jde2,ide1,ide2)
+        call exchange_lrbt(mddom%msfu,1,jde1,jde2,ide1,ide2)
+        call exchange_lrbt(mddom%msfv,1,jde1,jde2,ide1,ide2)
+        call exchange(mddom%htu,2,jde1,jde2,ide1,ide2)
+        call exchange(mddom%htv,2,jde1,jde2,ide1,ide2)
+        do concurrent ( j = jde1:jde2, i = ice1:ice2 )
+          if ( j == 1 ) then
+            mddom%hx(j,i) = 2.0_rkx * rdx * regrav * mddom%msfu(j,i) * &
+                 (mddom%ht(j,i) - mddom%htu(j,i))
+          else
+            mddom%hx(j,i) = rdx * regrav * mddom%msfu(j,i) * &
+                 (mddom%ht(j,i) - mddom%ht(j-1,i))
+          end if
         end do
         if ( iproj == 'ROTLLR' ) then
-          do concurrent ( j = jce1:jce2, i = idi1:idi2 )
-            mddom%hy(j,i) = (mddom%ht(j,i) - mddom%ht(j,i-1)) * &
-                             rdx * regrav
+          do concurrent ( j = jce1:jce2, i = ide1:ide2 )
+            if ( i == 1 ) then
+              mddom%hy(j,i) = 2.0_rkx * rdx * regrav * &
+                   (mddom%ht(j,i) - mddom%htv(j,i))
+            else
+              mddom%hy(j,i) = rdx * regrav * &
+                   (mddom%ht(j,i) - mddom%ht(j,i-1))
+            end if
           end do
         else
-          do concurrent ( j = jce1:jce2, i = idi1:idi2 )
-            mddom%hy(j,i) = (mddom%ht(j,i) - mddom%ht(j,i-1)) * &
-                             mddom%msfv(j,i) * rdx * regrav
+          do concurrent ( j = jce1:jce2, i = ide1:ide2 )
+            if ( i == 1 ) then
+              mddom%hy(j,i) = 2.0_rkx * rdx * regrav * mddom%msfv(j,i) * &
+                   (mddom%ht(j,i) - mddom%htv(j,i))
+            else
+              mddom%hy(j,i) = rdx * regrav * mddom%msfv(j,i) * &
+                   (mddom%ht(j,i) - mddom%ht(j,i-1))
+            end if
           end do
         end if
         call exchange_lr(mddom%hx,1,jde1,jde2,ice1,ice2)
         call exchange_bt(mddom%hy,1,jce1,jce2,ide1,ide2)
         do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
           mo_atm%zeta(j,i,k) = md_zeta(zitah(k), &
-            mddom%ht(j,i),mo_ztop,mo_h,mo_a0)
+                    mddom%ht(j,i),mo_ztop,mo_h,mo_a0)
           mo_atm%fmz(j,i,k) = md_fmz(zitah(k), &
-            mddom%ht(j,i),mo_ztop,mo_h,mo_a0)
+                    mddom%ht(j,i),mo_ztop,mo_h,mo_a0)
         end do
-#ifdef RCEMIP
-        if ( myid == italk ) then
-          write(stdout,'(a)') 'Vertical level height profile: '
-          do k = kz, 1, -1
-            write(stdout,'(i3,f9.2)') kzp1-k, mo_atm%zeta(jci1,ici1,k)
-          end do
-        end if
-#endif
+        call exchange(mo_atm%zeta,2,jce1,jce2,ice1,ice2,1,kz)
         call exchange_lrbt(mo_atm%fmz,1,jce1,jce2,ice1,ice2,1,kz)
-        call exchange_lrbt(mo_atm%zeta,2,jce1,jce2,ice1,ice2,1,kz)
+        do concurrent ( j = jde1:jde2, i = ice1:ice2, k = 1:kz )
+          mo_atm%rfmzu(j,i,k) = d_one / md_fmz(zitah(k), &
+                    mddom%htu(j,i),mo_ztop,mo_h,mo_a0)
+        end do
+        do concurrent ( j = jce1:jce2, i = ide1:ide2, k = 1:kz )
+          mo_atm%rfmzv(j,i,k) = d_one / md_fmz(zitah(k), &
+                    mddom%htv(j,i),mo_ztop,mo_h,mo_a0)
+        end do
+        call exchange_lrbt(mo_atm%rfmzu,1,jde1,jde2,ice1,ice2,1,kz)
+        call exchange_lrbt(mo_atm%rfmzv,1,jce1,jce2,ide1,ide2,1,kz)
         do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kzp1 )
           mo_atm%fmzf(j,i,k) = md_fmz(zita(k), &
                    mddom%ht(j,i),mo_ztop,mo_h,mo_a0)
@@ -3337,6 +3377,12 @@ module mod_params
         end do
         rayzd = mo_ztop
         if ( myid == italk ) then
+#ifdef RCEMIP
+          write(stdout,'(a)') 'Vertical level height profile: '
+          do k = kz, 1, -1
+            write(stdout,'(i3,f9.2)') kzp1-k, mo_atm%zeta(jci1,ici1,k)
+          end do
+#endif
           write(stdout,*) 'Model top at ',mo_ztop,' m'
         end if
       end subroutine compute_moloch_static

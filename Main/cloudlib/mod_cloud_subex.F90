@@ -27,6 +27,8 @@ module mod_cloud_subex
 
   public :: subex_cldfrac
 
+  logical, parameter :: use_dynamic_rhcrit = .true.
+
   contains
   !
   ! This subroutine computes the fractional cloud coverage
@@ -40,47 +42,68 @@ module mod_cloud_subex
   !
   ! See Pal et al (2000) for more info.
   !
-  subroutine subex_cldfrac(t,p,qv,qc,rh,tc0,rh0,qcrit,fcc)
+  subroutine subex_cldfrac(t,p,qv,rh,tc0,rh0,rhcrit,fcc)
+#ifdef OPENACC
+    use cutensorex, only : random_number
+#endif
     implicit none
     real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: t, p
-    real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: qv, qc, rh
-    real(rkx), pointer, contiguous, dimension(:,:), intent(in) :: rh0, qcrit
+    real(rkx), pointer, contiguous, dimension(:,:,:), intent(in) :: qv, rh
+    real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: rhcrit
+#ifdef OPENACC
+    attributes(managed) :: rhcrit
+#endif
+    real(rkx), pointer, contiguous, dimension(:,:), intent(in) :: rh0
     real(rkx), pointer, contiguous, dimension(:,:,:), intent(inout) :: fcc
     real(rkx), intent(in) :: tc0
     integer(ik4) :: i, j, k
-    real(rkx) :: rh0adj, rhrng
-
+    real(rkx) :: tku, rcc, rhrng
+    !
+    ! A dynamic critical relative humidity based on temperature in
+    ! cloud parameterization to improve low cloud in an AGCM
+    ! https://doi.org/10.1016/j.atmosres.2025.108183
+    !
+    if ( use_dynamic_rhcrit ) then
+      call random_number(rhcrit)
+      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+        tku = min(301.0_rkx,max(216.0_rkx,t(j,i,k)))
+        rhcrit(j,i,k) = rh0(j,i) + 0.10_rkx * (rhcrit(j,i,k)-0.5_rkx)
+        rhcrit(j,i,k) = 0.01_rkx * &
+          max(60.0_rkx, min(100.0_rkx, rhcrit(j,i,k)*100.0_rkx + &
+         (-21760.24_rkx-0.000004969437_rkx*tku**4+0.005182194_rkx*tku**3 - &
+          2.009108_rkx*tku**2+343.0437_rkx*tku)))
+      end do
+    else
+      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+        if ( t(j,i,k) > tc0 ) then
+          rhcrit(j,i,k) = rh0(j,i)
+        else ! high cloud (less subgrid variability)
+          ! Use Pal et al. formula
+          rhcrit(j,i,k) = rhmax - &
+              (rhmax-rh0(j,i))/(d_one+0.15_rkx*(tc0-t(j,i,k)))
+          ! Adjusted for Sundqvist
+          !rhcrit(j,i,k) = d_one - &
+          !   (d_one-rh0(j,i))/(d_one+0.15_rkx*(tc0-t(j,i,k)))
+        end if
+      end do
+    end if
     !-----------------------------------------
     ! 1.  Determine large-scale cloud fraction
     !-----------------------------------------
     do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      if ( qc(j,i,k) > qcrit(j,i) ) then
-        ! Use Pal et al. formula
-        ! rhrng = rh(j,i,k)
-        ! Adjusted relative humidity threshold
-        rhrng = min(max(rh(j,i,k),rhmin),1.0_rkx)
-        if ( t(j,i,k) > tc0 ) then
-          rh0adj = rh0(j,i)
-        else ! high cloud (less subgrid variability)
-          ! Use Pal et al. formula
-          !rh0adj = rhmax - &
-          !    (rhmax-rh0(j,i))/(d_one+0.15_rkx*(tc0-t(j,i,k)))
-          ! Adjusted for Sundqvist
-          rh0adj = d_one - &
-            (d_one-rh0(j,i))/(d_one+0.15_rkx*(tc0-t(j,i,k)))
-        end if
-        if ( rhrng <= rh0adj ) then
-          fcc(j,i,k) = d_zero
-        else if ( rhrng > 0.99999_rkx ) then
-          fcc(j,i,k) = d_one
-        else
-          ! Use Pal et al. (2000) formula
-          ! fcc(j,i,k) = sqrt((rhrng-rh0adj)/(rhmax-rh0adj))
-          ! Use Sundqvist (1989) formula
-          fcc(j,i,k) = d_one-sqrt((d_one-rhrng)/(d_one-rh0adj))
-        end if
-      else
+      ! Use Pal et al. formula
+      ! rhrng = rh(j,i,k)
+      ! Adjusted relative humidity threshold
+      rhrng = min(max(rh(j,i,k),rhmin),rhmax)
+      if ( rhrng <= rhcrit(j,i,k) ) then
         fcc(j,i,k) = d_zero
+      else if ( rhrng > 0.99999_rkx ) then
+        fcc(j,i,k) = d_one
+      else
+        ! Use Pal et al. (2000) formula
+        ! fcc(j,i,k) = sqrt((rhrng-rh0adj)/(rhmax-rhcrit(j,i,k)))
+        ! Use Sundqvist (1989) formula
+        fcc(j,i,k) = rhmax - sqrt((rhmax-rhrng)/(rhmax-rhcrit(j,i,k)))
       end if
     end do
     !
@@ -100,7 +123,6 @@ module mod_cloud_subex
         end if
       end do
     end if
-
   end subroutine subex_cldfrac
 
 end module mod_cloud_subex

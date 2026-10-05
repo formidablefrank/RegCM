@@ -16,6 +16,7 @@
 module mod_regcm_types
   use mod_realkinds
   use mod_intkinds
+  use mpi_f08, only : mpi_comm
 
   implicit none
 
@@ -26,7 +27,7 @@ module mod_regcm_types
 ! timesteps and all the 2d variables and constants
 !
   type masked_comm
-    integer(ik4) :: linear_communicator
+    type(mpi_comm) :: linear_communicator
     logical, pointer, contiguous, dimension(:,:) :: gmask => null( )
     integer(ik4), pointer, contiguous, dimension(:,:) :: gmask_id => null( )
     logical, pointer, contiguous, dimension(:,:,:) :: sgmask => null( )
@@ -64,6 +65,8 @@ module mod_regcm_types
 
   type domain
     real(rkx), pointer, contiguous, dimension(:,:) :: ht => null( )
+    real(rkx), pointer, contiguous, dimension(:,:) :: htu => null( )
+    real(rkx), pointer, contiguous, dimension(:,:) :: htv => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: lndcat => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: lndtex => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: mask => null( )
@@ -76,12 +79,14 @@ module mod_regcm_types
     real(rkx), pointer, contiguous, dimension(:,:) :: vlon => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: xlat => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: xlon => null( )
-    real(rkx), pointer, contiguous, dimension(:,:) :: msfu => null( )
-    real(rkx), pointer, contiguous, dimension(:,:) :: msfv => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: hx => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: hy => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: msfx => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: msfd => null( )
+    real(rkx), pointer, contiguous, dimension(:,:) :: msfu => null( )
+    real(rkx), pointer, contiguous, dimension(:,:) :: msfv => null( )
+    real(rkx), pointer, contiguous, dimension(:) :: rlat => null( )
+    real(rkx), pointer, contiguous, dimension(:) :: rlon => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: coriol => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: coriou => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: coriov => null( )
@@ -144,11 +149,12 @@ module mod_regcm_types
     real(rkx), pointer, contiguous, dimension(:,:,:) :: zetaf => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: dz => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: fmz => null( )
+    real(rkx), pointer, contiguous, dimension(:,:,:) :: rfmzu => null( )
+    real(rkx), pointer, contiguous, dimension(:,:,:) :: rfmzv => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: fmzf => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: tten => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: uten => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: vten => null( )
-    real(rkx), pointer, contiguous, dimension(:,:,:) :: paiten => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: tketen => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:,:) :: qxten => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:,:) :: chiten => null( )
@@ -294,6 +300,7 @@ module mod_regcm_types
     real(rkx), pointer, contiguous, dimension(:,:) :: qfx => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: tgbb => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: q2m => null( )
+    real(rkx), pointer, contiguous, dimension(:,:) :: t2m => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: uvdrag => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: ustar => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: u10m => null( )
@@ -341,13 +348,11 @@ module mod_regcm_types
   type v3dbound
     real(rkx), pointer, contiguous, dimension(:,:,:) :: b0 => null( )
     real(rkx), pointer, contiguous, dimension(:,:,:) :: b1 => null( )
-    real(rkx), pointer, contiguous, dimension(:,:,:) :: bt => null( )
   end type v3dbound
 
   type v2dbound
     real(rkx), pointer, contiguous, dimension(:,:) :: b0 => null( )
     real(rkx), pointer, contiguous, dimension(:,:) :: b1 => null( )
-    real(rkx), pointer, contiguous, dimension(:,:) :: bt => null( )
   end type v2dbound
 
   type nhboundhelp
@@ -534,6 +539,7 @@ module mod_regcm_types
     real(rkx), pointer, contiguous, dimension(:,:) :: u10m => null( )   ! sfs%u10m
     real(rkx), pointer, contiguous, dimension(:,:) :: v10m => null( )   ! sfs%v10m
     real(rkx), pointer, contiguous, dimension(:,:) :: q2m => null( )    ! sfs%q2m
+    real(rkx), pointer, contiguous, dimension(:,:) :: t2m => null( )    ! sfs%t2m
     real(rkx), pointer, contiguous, dimension(:,:) :: rhox => null( )   ! rhox2d
     real(rkx), pointer, contiguous, dimension(:,:) :: rswf => null( )   ! fsw
     real(rkx), pointer, contiguous, dimension(:,:) :: rlwf => null( )   ! flw
@@ -695,7 +701,6 @@ module mod_regcm_types
     real(rkx), pointer, contiguous, dimension(:,:) :: hfx => null( )       ! sfs%hfx
     real(rkx), pointer, contiguous, dimension(:,:) :: uvdrag => null( )    ! sfs%uvdrag
     real(rkx), pointer, contiguous, dimension(:,:) :: zo => null( )        ! sfs%zo
-    real(rkx), pointer, contiguous, dimension(:,:) :: ustar => null( )     ! sfs%ustar
     real(rkx), pointer, contiguous, dimension(:,:) :: ram1 => null( )      ! sfs%ram1
     real(rkx), pointer, contiguous, dimension(:,:) :: rah1 => null( )      ! sfs%rah1
     real(rkx), pointer, contiguous, dimension(:,:) :: br => null( )        ! sfs%br
@@ -729,10 +734,10 @@ module mod_regcm_types
     real(rkx), pointer, contiguous, dimension(:,:,:) :: tten => null( )       ! aten%t
     real(rkx), pointer, contiguous, dimension(:,:,:) :: uten => null( )       ! aten%u
     real(rkx), pointer, contiguous, dimension(:,:,:) :: vten => null( )       ! aten%v
+    real(rkx), pointer, contiguous, dimension(:,:,:) :: utend => null( )      ! aten%u
+    real(rkx), pointer, contiguous, dimension(:,:,:) :: vtend => null( )      ! aten%v
     real(rkx), pointer, contiguous, dimension(:,:,:,:) :: qxten => null( )    ! aten%qx
     real(rkx), pointer, contiguous, dimension(:,:,:) :: tketen => null( )     ! aten%tke
-    real(rkx), pointer, contiguous, dimension(:,:,:) :: uxten => null( )      ! uxten%u
-    real(rkx), pointer, contiguous, dimension(:,:,:) :: vxten => null( )      ! uxten%v
     real(rkx), pointer, contiguous, dimension(:,:,:,:) :: chiten => null( )   ! chiten
     real(rkx), pointer, contiguous, dimension(:,:,:) :: remdrd => null( )     ! remdrd
     real(rkx), pointer, contiguous, dimension(:,:,:) :: tkepbl => null( )     ! MYJ pbl

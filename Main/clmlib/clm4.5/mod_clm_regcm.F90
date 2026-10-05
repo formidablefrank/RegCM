@@ -502,7 +502,7 @@ module mod_clm_regcm
     ! Compute or alias
     !these kernels cause illegal memory access
     !!!$acc kernels
-    clm_a2l%forc_wind = max(sqrt(clm_a2l%forc_u**2+clm_a2l%forc_v**2),0.1_rk8)
+    clm_a2l%forc_wind = max(sqrt(clm_a2l%forc_u**2+clm_a2l%forc_v**2),1.0_rk8)
     clm_a2l%forc_hgt_u = clm_a2l%forc_hgt
     clm_a2l%forc_hgt_t = clm_a2l%forc_hgt
     clm_a2l%forc_hgt_q = clm_a2l%forc_hgt
@@ -799,17 +799,22 @@ module mod_clm_regcm
     call glb_l2c_ss(lndcomm,clm_l2a%ram1,lms%ram1)
     call glb_l2c_ss(lndcomm,clm_l2a%rah1,lms%rah1)
     call glb_l2c_ss(lndcomm,clm_l2a%br1,lms%br)
+    call glb_l2c_ss(lndcomm,clm_l2a%ustar,lms%ustar)
     !$acc kernels
-    clm_l2a%notused = sqrt(clm_l2a%taux**2+clm_l2a%tauy**2)
+    clm_l2a%notused = clm_l2a%ustar*clm_l2a%ustar*clm_a2l%forc_rho
     !$acc end kernels
     call glb_l2c_ss(lndcomm,clm_l2a%notused,lms%drag)
 
     call glb_l2c_ss(lndcomm,clm_l2a%h2osno,lms%sncv)
     ! For CLM45, we collect total fraction of ground emitting dust.
     call glb_l2c_ss(lndcomm,clm_l2a%vdustfrac,lms%wt)
+    !$acc kernels
     clm_l2a%notused = -clm_l2a%taux
+    !$acc end kernels
     call glb_l2c_ss(lndcomm,clm_l2a%notused,lms%taux)
+    !$acc kernels
     clm_l2a%notused = -clm_l2a%tauy
+    !$acc end kernels
     call glb_l2c_ss(lndcomm,clm_l2a%notused,lms%tauy)
     !$acc kernels
     clm_l2a%zom = max(clm_l2a%zom,1.0e-4_rk8)

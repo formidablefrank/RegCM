@@ -27,7 +27,7 @@ module mod_mppparam
   use netcdf
   use mod_regcm_types
 #ifndef MPI_SERIAL
-  use mpi
+  use mpi_f08
 #endif
 
   implicit none
@@ -63,11 +63,13 @@ module mod_mppparam
 
   public :: set_nproc, broadcast_params
 
-  integer(ik4) :: cartesian_communicator
-  !integer(ik4) :: node_local_communicator
+  type(mpi_comm) :: cartesian_communicator
+  type(mpi_comm) :: cartesian_row_communicator
+  type(mpi_comm) :: cartesian_column_communicator
+  !type(mpi_comm) :: node_local_communicator
   integer(ik4) :: ccid, ccio
 
-  integer(ik4), public :: ncout_mpi_info = mpi_info_null
+  type(mpi_info), public :: ncout_mpi_info = mpi_info_null
 
   type grid_nc_var2d
     character(len=64) :: varname
@@ -515,6 +517,16 @@ module mod_mppparam
     module procedure cross2dot3d
   end interface cross2dot
 
+  interface column_reduce
+    module procedure real8_column_reduce
+    module procedure real4_column_reduce
+  end interface column_reduce
+
+  interface row_reduce
+    module procedure real8_row_reduce
+    module procedure real4_row_reduce
+  end interface row_reduce
+
   type(model_area), public :: ma
 
   real(rk8), pointer, contiguous, dimension(:) :: r8vector1
@@ -563,6 +575,7 @@ module mod_mppparam
   public :: bcast, sumall, maxall, minall, meanall
   public :: gather_r, gather_i
   public :: allgather_r, allgather_i
+  public :: row_reduce, column_reduce
   public :: reorder_subgrid, reorder_glb_subgrid, reorder_add_subgrid
   public :: input_reorder
   public :: trueforall
@@ -1041,7 +1054,7 @@ module mod_mppparam
     implicit none
     integer(ik4), intent(in) :: isize, icpu, itag
     logical, dimension(isize), intent(in) :: lval
-    integer(ik4), intent(out) :: req
+    type(mpi_requsest), intent(out) :: req
     call mpi_isend(lval,isize,mpi_logical,icpu,itag, &
                   cartesian_communicator,req,mpierr)
 #ifdef DEBUG
@@ -1056,7 +1069,7 @@ module mod_mppparam
     implicit none
     integer(ik4), intent(in) :: isize, icpu, itag
     integer(ik4), dimension(isize), intent(in) :: ival
-    integer(ik4), intent(out) :: req
+    type(mpi_request), intent(out) :: req
     call mpi_isend(ival,isize,mpi_integer4,icpu,itag, &
                   cartesian_communicator,req,mpierr)
 #ifdef DEBUG
@@ -1071,7 +1084,7 @@ module mod_mppparam
     implicit none
     integer(ik4), intent(in) :: isize, icpu, itag
     real(rk4), dimension(isize), intent(in) :: rval
-    integer(ik4), intent(out) :: req
+    type(mpi_request), intent(out) :: req
     call mpi_isend(rval,isize,mpi_real4,icpu,itag, &
                   cartesian_communicator,req,mpierr)
 #ifdef DEBUG
@@ -1086,7 +1099,7 @@ module mod_mppparam
     implicit none
     integer(ik4), intent(in) :: isize, icpu, itag
     real(rk8), dimension(isize), intent(in) :: rval
-    integer(ik4), intent(out) :: req
+    type(mpi_request), intent(out) :: req
     call mpi_isend(rval,isize,mpi_real8,icpu,itag, &
                   cartesian_communicator,req,mpierr)
 #ifdef DEBUG
@@ -1101,7 +1114,7 @@ module mod_mppparam
     implicit none
     integer(ik4), intent(in) :: isize, icpu, itag
     logical, dimension(isize), intent(out) :: lval
-    integer(ik4), intent(out) :: req
+    type(mpi_request), intent(out) :: req
     call mpi_irecv(lval,isize,mpi_logical,icpu,itag, &
                    cartesian_communicator,req,mpierr)
 #ifdef DEBUG
@@ -1116,7 +1129,7 @@ module mod_mppparam
     implicit none
     integer(ik4), intent(in) :: isize, icpu, itag
     integer(ik4), dimension(isize), intent(out) :: ival
-    integer(ik4), intent(out) :: req
+    type(mpi_request), intent(out) :: req
     call mpi_irecv(ival,isize,mpi_integer4,icpu,itag, &
                    cartesian_communicator,req,mpierr)
 #ifdef DEBUG
@@ -1131,7 +1144,7 @@ module mod_mppparam
     implicit none
     integer(ik4), intent(in) :: isize, icpu, itag
     real(rk4), dimension(isize), intent(out) :: rval
-    integer(ik4), intent(out) :: req
+    type(mpi_request), intent(out) :: req
     call mpi_irecv(rval,isize,mpi_real4,icpu,itag, &
                    cartesian_communicator,req,mpierr)
 #ifdef DEBUG
@@ -1146,7 +1159,7 @@ module mod_mppparam
     implicit none
     integer(ik4), intent(in) :: isize, icpu, itag
     real(rk8), dimension(isize), intent(out) :: rval
-    integer(ik4), intent(out) :: req
+    type(mpi_request), intent(out) :: req
     call mpi_irecv(rval,isize,mpi_real8,icpu,itag, &
                    cartesian_communicator,req,mpierr)
 #ifdef DEBUG
@@ -1163,7 +1176,7 @@ module mod_mppparam
     integer(ik4), intent(in) :: isize, icpu, tag1, tag2
     real(rk8), dimension(isize), intent(in) :: rv1
     real(rk8), dimension(isize), intent(inout) :: rv2
-    integer(ik4), intent(out) :: srq, rrq
+    type(mpi_request), intent(out) :: srq, rrq
     call mpi_irecv(rv2,isize,mpi_real8,icpu,tag1, &
                    cartesian_communicator,rrq,mpierr)
 #ifdef DEBUG
@@ -1185,7 +1198,7 @@ module mod_mppparam
     integer(ik4), intent(in) :: isize, icpu, tag1, tag2
     real(rk4), dimension(isize), intent(in) :: rv1
     real(rk4), dimension(isize), intent(inout) :: rv2
-    integer(ik4), intent(out) :: srq, rrq
+    type(mpi_request), intent(out) :: srq, rrq
     call mpi_irecv(rv2,isize,mpi_real4,icpu,tag1, &
                    cartesian_communicator,rrq,mpierr)
 #ifdef DEBUG
@@ -1240,6 +1253,7 @@ module mod_mppparam
     logical, dimension(2) :: dim_period
     integer(ik4), dimension(2) :: isearch
     integer(ik4) :: imaxcpus, imax1, imax2, imiss
+    integer(ik4) :: row_color, col_color
     integer(ik4) :: maximum_buffer_size
     data dim_period /.false.,.false./
 
@@ -1439,6 +1453,24 @@ module mod_mppparam
       !if ( mpierr /= mpi_success ) then
       !  call fatal(__FILE__,__LINE__,'mpi_comm_size error.')
       !end if
+#endif
+
+      row_color = myid - (myid/cpus_per_dim(2))*cpus_per_dim(2)
+      col_color = myid / cpus_per_dim(2)
+
+      call mpi_comm_split(cartesian_communicator, row_color, &
+                          nproc, cartesian_row_communicator, mpierr)
+#ifdef DEBUG
+      if ( mpierr /= mpi_success ) then
+        call fatal(__FILE__,__LINE__,'mpi_comm_split error.')
+      end if
+#endif
+      call mpi_comm_split(cartesian_communicator, col_color, &
+                          nproc, cartesian_column_communicator, mpierr)
+#ifdef DEBUG
+      if ( mpierr /= mpi_success ) then
+        call fatal(__FILE__,__LINE__,'mpi_comm_spli error.')
+      end if
 #endif
 
       if ( myid == iocpu ) ccio = ccid
@@ -1644,6 +1676,7 @@ module mod_mppparam
     call bcast(dbgfrq)
     call bcast(inpglob,256)
 
+    call bcast(bdy_use_lehmann)
     call bcast(nspgx)
     call bcast(nspgd)
     call bcast(high_nudge)
@@ -1663,6 +1696,12 @@ module mod_mppparam
       call bcast(mo_a0)
       call bcast(mo_h)
       call bcast(mo_ztop)
+      call bcast(mo_divfilter)
+      call bcast(mo_divdamp)
+      call bcast(mo_spectral_nudge)
+      call bcast(mo_top_nudge)
+      call bcast(mo_nadv)
+      call bcast(mo_nsound)
     end if
 
     ! Setup all convenience dimensions
@@ -3353,7 +3392,7 @@ module mod_mppparam
 
     !$acc data copy(ml) create(sdatax,sdatay,rdatax,rdatay)
     do concurrent ( i = i1:i2, iex = 1:nex, k = k1:k2, n = n1:n2 )
-      id = ((n-n1)*(k-k1)*nex+iex-1)*tx + 1 + (i-i1)
+      id = (((n-n1)*nk+(k-k1))*nex+iex-1)*tx + 1 + (i-i1)
       sdatax(id      ) = ml(j1+(iex-1),i,k,n)
       sdatax(id+sizex) = ml(j2-(iex-1),i,k,n)
     end do
@@ -3370,13 +3409,13 @@ module mod_mppparam
     end if
 #endif
     do concurrent ( i = i1:i2, iex = 1:nex, k = k1:k2, n = n1:n2 )
-      id = ((n-n1)*(k-k1)*nex+iex-1)*tx + 1 + (i-i1)
+      id = (((n-n1)*nk+(k-k1))*nex+iex-1)*tx + 1 + (i-i1)
       if ( do_lt ) ml(j1-iex,i,k,n) = rdatax(id      )
       if ( do_rt ) ml(j2+iex,i,k,n) = rdatax(id+sizex)
     end do
 
     do concurrent ( j = j1-lb:j2+rb, iex = 1:nex, k = k1:k2, n = n1:n2 )
-      id = ((n-n1)*(k-k1)*nex+iex-1)*ty + 1 + (j-j1+lb)
+      id = (((n-n1)*nk+(k-k1))*nex+iex-1)*ty + 1 + (j-j1+lb)
       sdatay(id      ) = ml(j,i1+(iex-1),k,n)
       sdatay(id+sizey) = ml(j,i2-(iex-1),k,n)
     end do
@@ -3393,7 +3432,7 @@ module mod_mppparam
     end if
 #endif
     do concurrent ( j = j1-lb:j2+rb, iex = 1:nex, k = k1:k2, n = n1:n2 )
-      id = ((n-n1)*(k-k1)*nex+iex-1)*ty + 1 + (j-j1+lb)
+      id = (((n-n1)*nk+(k-k1))*nex+iex-1)*ty + 1 + (j-j1+lb)
       if ( do_bt ) ml(j,i1-iex,k,n) = rdatay(id      )
       if ( do_tp ) ml(j,i2+iex,k,n) = rdatay(id+sizey)
     end do
@@ -3631,7 +3670,7 @@ module mod_mppparam
 
     !$acc data copy(ml) create(sdatax,sdatay,rdatax,rdatay)
     do concurrent ( i = i1:i2, iex = 1:nex, k = k1:k2, n = n1:n2 )
-      id = ((n-n1)*(k-k1)*nex+iex-1)*tx + 1 + (i-i1)
+      id = (((n-n1)*nk+(k-k1))*nex+iex-1)*tx + 1 + (i-i1)
       sdatax(id      ) = ml(j1+(iex-1),i,k,n)
       sdatax(id+sizex) = ml(j2-(iex-1),i,k,n)
     end do
@@ -3648,13 +3687,13 @@ module mod_mppparam
     end if
 #endif
     do concurrent ( i = i1:i2, iex = 1:nex, k = k1:k2, n = n1:n2 )
-      id = ((n-n1)*(k-k1)*nex+iex-1)*tx + 1 + (i-i1)
+      id = (((n-n1)*nk+(k-k1))*nex+iex-1)*tx + 1 + (i-i1)
       if ( do_lt ) ml(j1-iex,i,k,n) = rdatax(id      )
       if ( do_rt ) ml(j2+iex,i,k,n) = rdatax(id+sizex)
     end do
 
     do concurrent ( j = j1-lb:j2+rb, iex = 1:nex, k = k1:k2, n = n1:n2 )
-      id = ((n-n1)*(k-k1)*nex+iex-1)*ty + 1 + (j-j1+lb)
+      id = (((n-n1)*nk+(k-k1))*nex+iex-1)*ty + 1 + (j-j1+lb)
       sdatay(id      ) = ml(j,i1+(iex-1),k,n)
       sdatay(id+sizey) = ml(j,i2-(iex-1),k,n)
     end do
@@ -3671,7 +3710,7 @@ module mod_mppparam
     end if
 #endif
     do concurrent ( j = j1-lb:j2+rb, iex = 1:nex, k = k1:k2, n = n1:n2 )
-      id = ((n-n1)*(k-k1)*nex+iex-1)*ty + 1 + (j-j1+lb)
+      id = (((n-n1)*nk+(k-k1))*nex+iex-1)*ty + 1 + (j-j1+lb)
       if ( do_bt ) ml(j,i1-iex,k,n) = rdatay(id      )
       if ( do_tp ) ml(j,i2+iex,k,n) = rdatay(id+sizey)
     end do
@@ -16469,8 +16508,8 @@ module mod_mppparam
     real(rk8), pointer, contiguous, dimension(:,:), intent(inout) :: ml
     integer(ik4), intent(in) :: k1, k2
     integer(ik4) :: ssize, ksize, k, ib, irc, ipos
-    integer(ik4), dimension(4) :: req
-    req =mpi_request_null
+    type(mpi_request), dimension(4) :: req
+    req(:) = mpi_request_null
     ksize = k2-k1+1
     irc = 0
     ipos = 1
@@ -16566,8 +16605,8 @@ module mod_mppparam
     real(rk4), pointer, contiguous, dimension(:,:), intent(inout) :: ml
     integer(ik4), intent(in) :: k1, k2
     integer(ik4) :: ssize, ksize, k, ib, irc, ipos
-    integer(ik4), dimension(4) :: req
-    req = mpi_request_null
+    type(mpi_request), dimension(4) :: req
+    req(:) = mpi_request_null
     ksize = k2-k1+1
     irc = 0
     ipos = 1
@@ -16663,8 +16702,8 @@ module mod_mppparam
     real(rk8), pointer, contiguous, dimension(:,:), intent(inout) :: ml
     integer(ik4), intent(in) :: k1, k2
     integer(ik4) :: ssize, ksize, k, ib, irc, ipos
-    integer(ik4), dimension(4) :: req
-    req = mpi_request_null
+    type(mpi_request), dimension(4) :: req
+    req(:) = mpi_request_null
     ksize = k2-k1+1
     ssize = 2*ksize
     if ( size(r8vector1) < ssize ) then
@@ -16733,8 +16772,8 @@ module mod_mppparam
     real(rk4), pointer, contiguous, dimension(:,:), intent(inout) :: ml
     integer(ik4), intent(in) :: k1, k2
     integer(ik4) :: ssize, ksize, k, ib, irc, ipos
-    integer(ik4), dimension(4) :: req
-    req = mpi_request_null
+    type(mpi_request), dimension(4) :: req
+    req(:) = mpi_request_null
     ksize = k2-k1+1
     ssize = 2*ksize
     if ( size(r4vector1) < ssize ) then
@@ -20571,10 +20610,74 @@ module mod_mppparam
     end do
   end subroutine myunpack_global_real8_real4_subgrid_slice
 
-  integer(ik4) function get_cartcomm( ) result(cc)
+  type(mpi_comm) function get_cartcomm( ) result(cc)
     implicit none
     cc = cartesian_communicator
   end function get_cartcomm
+
+  subroutine real8_column_reduce(m,g,j1,j2)
+    implicit none
+    real(rk8), pointer, contiguous, dimension(:,:), intent(in) :: m
+    real(rk8), pointer, contiguous, dimension(:,:), intent(in) :: g
+    integer(ik4), intent(in) :: j1,j2
+    integer(ik4) :: nk
+    nk = size(m,2)
+    call mpi_allreduce(m,g,nk*(j2-j1+1),mpi_real8,mpi_sum,&
+                       cartesian_column_communicator, mpierr)
+#ifdef DEBUG
+    if ( mpierr /= mpi_success ) then
+      call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
+    end if
+#endif
+  end subroutine real8_column_reduce
+
+  subroutine real4_column_reduce(m,g,j1,j2)
+    implicit none
+    real(rk4), pointer, contiguous, dimension(:,:), intent(in) :: m
+    real(rk4), pointer, contiguous, dimension(:,:), intent(in) :: g
+    integer(ik4), intent(in) :: j1,j2
+    integer(ik4) :: nk
+    nk = size(m,2)
+    call mpi_allreduce(m,g,nk*(j2-j1+1),mpi_real4,mpi_sum,&
+                       cartesian_column_communicator, mpierr)
+#ifdef DEBUG
+    if ( mpierr /= mpi_success ) then
+      call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
+    end if
+#endif
+  end subroutine real4_column_reduce
+
+  subroutine real8_row_reduce(m,g,i1,i2)
+    implicit none
+    real(rk8), pointer, contiguous, dimension(:,:), intent(in) :: m
+    real(rk8), pointer, contiguous, dimension(:,:), intent(in) :: g
+    integer(ik4), intent(in) :: i1,i2
+    integer(ik4) :: nk
+    nk = size(m,2)
+    call mpi_allreduce(m,g,nk*(i2-i1+1),mpi_real8,mpi_sum,&
+                       cartesian_row_communicator, mpierr)
+#ifdef DEBUG
+    if ( mpierr /= mpi_success ) then
+      call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
+    end if
+#endif
+  end subroutine real8_row_reduce
+
+  subroutine real4_row_reduce(m,g,i1,i2)
+    implicit none
+    real(rk4), pointer, contiguous, dimension(:,:), intent(in) :: m
+    real(rk4), pointer, contiguous, dimension(:,:), intent(in) :: g
+    integer(ik4), intent(in) :: i1,i2
+    integer(ik4) :: nk
+    nk = size(m,2)
+    call mpi_allreduce(m,g,nk*(i2-i1+1),mpi_real4,mpi_sum,&
+                       cartesian_row_communicator, mpierr)
+#ifdef DEBUG
+    if ( mpierr /= mpi_success ) then
+      call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
+    end if
+#endif
+  end subroutine real4_row_reduce
 
 end module mod_mppparam
 ! vim: tabstop=8 expandtab shiftwidth=2 softtabstop=2

@@ -16,7 +16,7 @@
 module mod_rad_colmod3
   use mod_intkinds, only : ik4
   use mod_realkinds, only : rk8, rkx
-  use mod_constants, only : amd, amo3, mathpi
+  use mod_constants, only : amd, amo3, mathpi, onet
   use mod_constants, only : rgas, rhoh2o, tzero, lowcld
   use mod_dynparam, only : jci1, jci2, ici1, ici2, kz, kzp1
   use mod_dynparam, only : ntr, nspi
@@ -24,7 +24,6 @@ module mod_rad_colmod3
   use mod_runparams, only : ipptls, eccf, ichem, iindirect
   use mod_runparams, only : iqv, iqc, iqi, ncld, chtrname
   use mod_runparams, only : iclimaaer
-  use mod_runparams, only : cftotmax
   use mod_rad_radiation, only : radctl, radtype
   use mod_rad_common, only : gasabsnxt, gasabstot, gasemstot
   use mod_rad_common, only : o3prof, taucldsp, dosw, dolw, doabsems
@@ -218,7 +217,7 @@ module mod_rad_colmod3
     real(rk8) :: totci_l, totcl_l, totwv_l
     real(rk8) :: nc, aerc, lwc, kparam
     real(rk8) :: kabs, kabsi, kabsl, cldemis, arg
-    real(rk8) :: iwc, tempc, tcels, fsr, aiwc, biwc, desr
+    real(rk8) :: iwc, tempc, tcels, fsr, aiwc, biwc
     !real(rk8) :: tpara
     real(rk8), parameter :: minus20 = 253.15_rk8
 #ifdef DEBUG
@@ -365,21 +364,21 @@ module mod_rad_colmod3
 
     do concurrent ( j = jci1:jci2, i = ici1:ici2 )
       n = (j-jci1)+(i-ici1)*nj+1
-    !
-    ! NB: orography types are specified in the following
-    !
+      !
+      ! NB: orography types are specified in the following
+      !
       rt%ioro(n) = m2r%ldmsk(j,i)
-    !
-    ! Copy data from atmosphere, compute cloud particle size and
-    ! fraction of ice and LW emissivity
-    !
-    ! Static informations
-    !
+      !
+      ! Copy data from atmosphere, compute cloud particle size and
+      ! fraction of ice and LW emissivity
+      !
+      ! Static informations
+      !
       rt%dlat(n) = m2r%xlat(j,i)
       rt%xptrop(n) = m2r%ptrop(j,i)
-    !
-    ! Albedoes and surface emissivity
-    !
+      !
+      ! Albedoes and surface emissivity
+      !
       rt%emiss(n)  = m2r%emiss(j,i)
       rt%adirsw(n) = m2r%aldirs(j,i)
       rt%adifsw(n) = m2r%aldifs(j,i)
@@ -387,9 +386,9 @@ module mod_rad_colmod3
       rt%adiflw(n) = m2r%aldifl(j,i)
       rt%asw(n)    = m2r%albvs(j,i)
       rt%alw(n)    = m2r%albvl(j,i)
-    !
-    ! Sun elevation
-    !
+      !
+      ! Sun elevation
+      !
       rt%czen(n) = m2r%coszrs(j,i)
     end do
     do concurrent ( n = rt%n1:rt%n2 )
@@ -491,31 +490,27 @@ module mod_rad_colmod3
     !
     do concurrent ( k = 1:kz, j = jci1:jci2, i = ici1:ici2 )
       n = (j-jci1)+(i-ici1)*nj+1
-      ! Convert liquid water content into liquid water path
-      rt%clwp(k,n) = m2r%cldlwc(j,i,k)*m2r%deltaz(j,i,k)
       ! O3 mass and volume mixing ratios
       rt%o3vmr(k,n) = 0.5_rk8*(o3prof(j,i,k+1)+o3prof(j,i,k))*(amd/amo3)
+      ! Convert liquid water content into liquid water path
+      rt%clwp(k,n) = m2r%cldlwc(j,i,k)*m2r%deltaz(j,i,k)
       ! Set a minimum clwp in the cloud of of 0.01 mm
       if ( rt%clwp(k,n) > 0.01_rk8 ) then
-        temp(k,n) = max(m2r%cldfrc(j,i,k),0.01_rkx)
+        temp(k,n) = m2r%cldfrc(j,i,k)
       else
         rt%clwp(k,n) = 0.0_rk8
         temp(k,n) = 0.0_rk8
       end if
     end do
     do concurrent ( n = rt%n1:rt%n2 )
-      rt%cld(kzp1,n) = min(temp(kz,n), cftotmax)
+      rt%cld(1,n) = 0.0_rk8
+      rt%cld(kzp1,n) = 0.0_rk8
     end do
     do concurrent( k = 2:kz, n = rt%n1:rt%n2 )
-      ! Use Maximum Random Overlap assumption
-      rt%cld(k,n) = min((temp(k-1,n)+temp(k,n)) - &
-                        (temp(k-1,n)*temp(k,n)), cftotmax)
-    end do
-    do concurrent ( n = rt%n1:rt%n2 )
-      rt%cld(1,n) = 0.0_rk8
+      rt%cld(k,n) = max(temp(k-1,n),temp(k,n))
     end do
     if ( ncld > 0 ) then
-      do concurrent ( k = kzp1-ncld:kzp1,  n = rt%n1:rt%n2 )
+      do concurrent ( k = kz-ncld:kz,  n = rt%n1:rt%n2 )
         rt%cld(k,n) = 0.0_rk8
       end do
     end if
@@ -526,8 +521,6 @@ module mod_rad_colmod3
     !     do k = 1, kz
     !       if ( rt%pint(k+1,n) < 40000.0_rk8 ) then
     !         rt%cld(k,n) = min(rt%cld(k,n),0.25_rk8)
-    !       else
-    !         rt%cld(k,n) = min(rt%cld(k,n),cftotmax)
     !       end if
     !     end do
     !   end do
@@ -537,7 +530,7 @@ module mod_rad_colmod3
     if ( ichem == 1 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, itr = 1:ntr )
         n = (j-jci1)+(i-ici1)*nj+1
-        aermmr(n,k,itr) = max(m2r%chiatms(j,i,k,itr),0.0_rkx)
+        aermmr(n,k,itr) = max(m2r%chiatms(j,i,k,itr),0.0_rk8)
       end do
     end if
     !
@@ -570,34 +563,28 @@ module mod_rad_colmod3
       !   rt%rel(k,n) = 11.0_rk8
       ! end if
       !
-      ! Long-wave optical properties of water clouds and rain
-      ! Savijarvi,Raisanene (Tellus 1998)
+      ! (Martin et al., 1994)
       !
       ! g/m3, already account for cum and ls clouds
       if ( temp(k,n) > lowcld ) then
-        lwc = (rt%ql(k,n)*rt%rho(k,n)*1000.0_rk8)/temp(k,n)
         if ( rt%ioro(n) == 1 ) then
-          ! Effective liquid radius over land
-          rt%rel(k,n) = min(4.0_rk8 + 7.0_rk8*lwc,15.0_rk8)
+          rt%rel(k,n) = max(4.0_rk8,min(20.0_rk8, &
+            (((3.0_rk8*max(rt%ql(k,n)*rt%rho(k,n)/temp(k,n),1.0e-10_rk8)) / &
+              (4.0_rk8*mathpi*rhoh2o*0.67_rk8*300.0e6_rk8))**onet)*1.0e6_rk8))
         else
-          ! Effective liquid radius over ocean and sea ice
-          rt%rel(k,n) = min(5.5_rk8 + 9.5_rk8*lwc,18.0_rk8)
+          rt%rel(k,n) = max(4.0_rk8,min(20.0_rk8, &
+            (((3.0_rk8*max(rt%ql(k,n)*rt%rho(k,n)/temp(k,n),1.0e-10_rk8)) / &
+              (4.0_rk8*mathpi*rhoh2o*0.80_rk8*100.0e6_rk8))**onet)*1.0e6_rk8))
         end if
         !
-        ! Stengel, Fokke Meirink, Eliasson (2023)
-        ! On the Temperature Dependence of the Cloud Ice Particle Effective
-        ! Radius - A Satellite Perspective
+        ! Sun & Rikus, 1999
         !
-        iwc = (rt%qi(k,n)*rt%rho(k,n)*1000.0_rk8)/temp(k,n)
-        tempc = rt%t(k,n) - 83.15_rk8
-        tcels = tempc - tzero
-        fsr = 1.2351_rk8 + 0.0105_rk8 * tcels
+        iwc = max((rt%qi(k,n)*rt%rho(k,n)*1000.0_rk8)/temp(k,n),1.0e-7_rk8)
         aiwc = 45.8966_rk8 * iwc**0.2214_rk8
         biwc = 0.7957_rk8 * iwc**0.2535_rk8
-        desr = fsr*(aiwc+biwc*tempc)
-        desr = max(30.0_rk8,min(155.0_rk8,desr))
-        ! rei : ice effective drop size (microns)
-        rt%rei(k,n) = 0.64952_rk8*desr
+        ! Temp Celsius in [-80,0] + 190.0
+        tempc = min(273.15_rk8,max(193.15_rk8,rt%t(k,n))) - 83.15_rk8
+        rt%rei(k,n) = max(10.0_rk8,min(100.0_rk8,0.5_rk8*(aiwc+biwc*tempc)))
       else
         ! filler for no clouds
         rt%rel(k,n) = 8.5_rk8
@@ -635,6 +622,8 @@ module mod_rad_colmod3
       do k = 1, kz
         ! Turn off ice radiative properties by setting fice = 0.0
         ! rt%fice(k,n) = 0.0_rk8
+        ! Vertical integral of in cloud ice/liquid water path:
+        !    (g/m^2 * cf) / 1000.0 = grid cell average value in kg/m^2
         totcl_l = totcl_l + &
              (rt%clwp(k,n)*temp(k,n)*(1.0_rk8-rt%fice(k,n)))*0.001_rk8
         totci_l = totci_l + &
@@ -678,10 +667,10 @@ module mod_rad_colmod3
       end do
     end if
     do concurrent ( k = 1:kz, n = rt%n1:rt%n2 )
-      ! ice absorption coefficient
-      kabsi = 0.005_rk8 + (1.0_rk8/rt%rei(k,n))
-      ! liquid water absorption coefficient for broadband long wave
       ! (Hannu Savijärvi & Petri Räisänen)
+      ! ice absorption coefficient
+      kabsi = 0.04_rk8 + 0.08_rk8 * exp(-0.018_rk8*rt%rei(k,n))
+      ! liquid water absorption coefficient for broadband long wave
       kabsl = 0.31_rk8 * exp(-0.08_rk8*rt%rel(k,n))
       ! longwave absorption coeff (m**2/g)
       kabs = kabsl*(1.0_rk8-rt%fice(k,n)) + (kabsi*rt%fice(k,n))
@@ -689,8 +678,20 @@ module mod_rad_colmod3
       arg = min(kabs*rt%clwp(k,n),25.0_rk8)
       cldemis = max(1.0_rk8 - exp(-arg),0.0_rk8)
       ! Effective cloud cover
-      rt%effcld(k,n) = temp(k,n)*cldemis
+      temp(k,n) = temp(k,n)*cldemis
     end do
+    do concurrent ( n = rt%n1:rt%n2 )
+      rt%effcld(1,n) = 0.0_rk8
+      rt%effcld(kzp1,n) = 0.0_rk8
+    end do
+    do concurrent( k = 2:kz, n = rt%n1:rt%n2 )
+      rt%effcld(k,n) = max(temp(k-1,n),temp(k,n))
+    end do
+    if ( ncld > 0 ) then
+      do concurrent ( k = kz-ncld:kz,  n = rt%n1:rt%n2 )
+        rt%effcld(k,n) = 0.0_rk8
+      end do
+    end if
     rt%eccf = real(eccf,rk8)
     rt%labsem = labsem
     !

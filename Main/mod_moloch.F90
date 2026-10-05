@@ -48,17 +48,27 @@ module mod_moloch
   real(rkx), pointer, contiguous, dimension(:,:,:) :: s => null( )
   ! nonhydrostatic term in pressure gradient force
   ! tridiagonal inversion
-  real(rkx), pointer, contiguous, dimension(:,:,:) :: deltaw => null( )
+  real(rkx), pointer, contiguous, dimension(:,:,:) :: wwkw => null( )
   real(rkx), pointer, contiguous, dimension(:,:,:) :: tkex => null( )
   real(rkx), pointer, contiguous, dimension(:,:,:) :: wz => null( )
-  real(rkx), pointer, contiguous, dimension(:,:) :: mx2 => null( )
+  real(rkx), pointer, contiguous, dimension(:,:,:) :: tetavf => null( )
+  real(rkx), pointer, contiguous, dimension(:,:) :: mxt2 => null( )
   real(rkx), pointer, contiguous, dimension(:,:) :: rmu => null( )
   real(rkx), pointer, contiguous, dimension(:,:) :: rmv => null( )
+  real(rkx), pointer, contiguous, dimension(:,:) :: iden => null( )
   real(rkx), pointer, contiguous, dimension(:,:,:) :: p0 => null( )
   real(rkx), pointer, contiguous, dimension(:,:,:) :: wfw => null( )
   real(rkx), pointer, contiguous, dimension(:,:,:) :: zpby => null( )
   real(rkx), pointer, contiguous, dimension(:,:,:) :: zpbw => null( )
   real(rkx), pointer, contiguous, dimension(:,:,:) :: zdiv2 => null( )
+  real(rkx), pointer, contiguous, dimension(:,:) :: mxt => null( )
+  real(rkx), pointer, contiguous, dimension(:,:) :: myt => null( )
+  real(rkx), pointer, contiguous, dimension(:,:) :: myu => null( )
+  real(rkx), pointer, contiguous, dimension(:,:) :: mxu => null( )
+  real(rkx), pointer, contiguous, dimension(:,:) :: rmyu => null( )
+  real(rkx), pointer, contiguous, dimension(:,:) :: mxv => null( )
+  real(rkx), pointer, contiguous, dimension(:,:) :: myv => null( )
+  real(rkx), pointer, contiguous, dimension(:,:) :: rmxv => null( )
 
   real(rkx), pointer, contiguous, dimension(:,:,:) :: ten0 => null( )
   real(rkx), pointer, contiguous, dimension(:,:,:) :: qen0 => null( )
@@ -66,35 +76,37 @@ module mod_moloch
 
   real(rkx), dimension(:), pointer, contiguous :: gzitak => null( )
   real(rkx), dimension(:), pointer, contiguous :: gzitakh => null( )
+  real(rkx), dimension(:), pointer, contiguous :: xkdamp => null( )
   real(rkx), dimension(:), pointer, contiguous :: xknu => null( )
-  real(rkx), dimension(:,:,:), pointer, contiguous :: p3d => null( )
+  real(rkx), dimension(:,:,:), pointer, contiguous :: laplacian => null( )
+  real(rkx), dimension(:,:,:), pointer, contiguous :: bdywtu => null( )
+  real(rkx), dimension(:,:,:), pointer, contiguous :: bdywtv => null( )
+  real(rkx), dimension(:,:,:), pointer, contiguous :: bdywtw => null( )
   real(rkx), dimension(:,:), pointer, contiguous :: xlat => null( )
   real(rkx), dimension(:,:), pointer, contiguous :: xlon => null( )
   real(rkx), dimension(:,:), pointer, contiguous :: coru => null( )
   real(rkx), dimension(:,:), pointer, contiguous :: corv => null( )
-  real(rkx), dimension(:,:), pointer, contiguous :: mu => null( )
   real(rkx), dimension(:,:), pointer, contiguous :: hx => null( )
-  real(rkx), dimension(:,:), pointer, contiguous :: mx => null( )
-  real(rkx), dimension(:,:), pointer, contiguous :: mv => null( )
   real(rkx), dimension(:,:), pointer, contiguous :: hy => null( )
+  real(rkx), dimension(:), pointer, contiguous :: rlat => null( )
   real(rkx), dimension(:,:), pointer, contiguous :: ps => null( )
   real(rkx), dimension(:,:), pointer, contiguous :: ts => null( )
+  real(rkx), dimension(:,:), pointer, contiguous :: t2m => null( )
   real(rkx), dimension(:,:), pointer, contiguous :: ht => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: fmz => null( )
+  real(rkx), dimension(:,:,:), pointer, contiguous :: rfmzu => null( )
+  real(rkx), dimension(:,:,:), pointer, contiguous :: rfmzv => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: fmzf => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: pai => null( )
-  real(rkx), dimension(:,:,:), pointer, contiguous :: pf => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: tetav => null( )
-  real(rkx), dimension(:,:,:), pointer, contiguous :: tf => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: tvirt => null( )
-  real(rkx), dimension(:,:,:), pointer, contiguous :: zeta => null( )
-  real(rkx), dimension(:,:,:), pointer, contiguous :: zetau => null( )
-  real(rkx), dimension(:,:,:), pointer, contiguous :: zetav => null( )
+  real(rkx), dimension(:,:,:), pointer, contiguous :: z => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: u => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: v => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: w => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: ux => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: vx => null( )
+  real(rkx), dimension(:,:,:), pointer, contiguous :: wx => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: ud => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: vd => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: p => null( )
@@ -106,53 +118,52 @@ module mod_moloch
   real(rkx), dimension(:,:,:), pointer, contiguous :: qr => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: qs => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: qsat => null( )
-  real(rkx), dimension(:,:,:), pointer, contiguous :: qwltot => null( )
-  real(rkx), dimension(:,:,:), pointer, contiguous :: qwitot => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: tke => null( )
   real(rkx), dimension(:,:,:,:), pointer, contiguous :: qx => null( )
   real(rkx), dimension(:,:,:,:), pointer, contiguous :: trac => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: uten => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: vten => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: tten => null( )
-  real(rkx), dimension(:,:,:), pointer, contiguous :: paiten => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: qvten => null( )
-  real(rkx), dimension(:,:,:), pointer, contiguous :: qcten => null( )
-  real(rkx), dimension(:,:,:), pointer, contiguous :: qiten => null( )
   real(rkx), dimension(:,:,:), pointer, contiguous :: tketen => null( )
   real(rkx), dimension(:,:,:,:), pointer, contiguous :: chiten => null( )
   real(rkx), dimension(:,:,:,:), pointer, contiguous :: qxten => null( )
 
   public :: allocate_moloch, init_moloch, moloch
 
-#ifdef SINGLE_PRECISION_REAL
-  real(rk4), parameter :: minden = 1.0e-15_rkx
-#else
-  real(rk8), parameter :: minden = 1.0e-30_rkx
-#endif
-  real(rkx), parameter :: xdamp = 0.0625_rkx
-
-  logical, parameter :: do_fulleq       = .true.
   logical, parameter :: do_bdy          = .true.
-  logical, parameter :: do_divdamp      = .true.
   logical, parameter :: do_vadvtwice    = .true.
-  logical, parameter :: do_filterpai    = .false.
-  logical, parameter :: do_filtertheta  = .false.
   logical, parameter :: do_phys         = .true.
   logical, parameter :: do_convection   = .true.
   logical, parameter :: do_microphysics = .true.
   logical, parameter :: do_radiation    = .true.
   logical, parameter :: do_surface      = .true.
   logical, parameter :: do_pbl          = .true.
-  logical :: do_nudge = .true.
 
   logical :: moloch_realcase = (.not. moloch_do_test_1) .and. &
                                (.not. moloch_do_test_2)
   logical :: lrotllr
 
-  real(rkx), parameter :: nupaitq = 0.05_rkx
+  logical :: do_apply_bdy = .true.
+  logical :: do_divdamp   = .true.
+  logical :: do_divfilter = .true.
 
-  real(rkx) :: dzita
+  ! Base damping coefficients
+  real(rkx), parameter :: numax = 0.125_rkx
+  real(rkx), parameter :: ddamp = 0.850_rkx
+
+#ifdef SINGLE_PRECISION_REAL
+  real(rk4), parameter :: minden = 1.0e-15_rkx
+  real(rk4), parameter :: minnum = minden
+#else
+  real(rk8), parameter :: minden = 1.0e-30_rkx
+  real(rk8), parameter :: minnum = minden
+#endif
+
+  real(rkx) :: rdzita
   integer(ik4) :: jmin, jmax, imin, imax
+
+  real(rkx) :: dtsound, dtstepa
 
   contains
 
@@ -160,21 +171,29 @@ module mod_moloch
 
   subroutine allocate_moloch
     implicit none
-    integer(ik4) :: k
+    lrotllr = (iproj == 'ROTLLR')
     call getmem(gzitak,1,kzp1,'moloch:gzitak')
     call getmem(gzitakh,1,kz,'moloch:gzitakh')
-    call getmem(p3d,jdi1,jdi2,idi1,idi2,1,kz,'moloch:p3d')
-    call getmem(deltaw,jce1ga,jce2ga,ice1ga,ice2ga,1,kzp1,'moloch:dw')
-    call getmem(s,jci1,jci2,ici1,ici2,1,kzp1,'moloch:s')
-    call getmem(zdiv2,jci1ga,jci2ga,ici1ga,ici2ga,1,kz,'moloch:zdiv2')
-    call getmem(wz,jci1,jci2,ice1gb,ice2gb,1,kz,'moloch:wz')
-    call getmem(p0,jce1gb,jce2gb,ici1,ici2,1,kz,'moloch:p0')
-    call getmem(wfw,jci1,jci2,ici1,ici2,1,kzp1,'moloch:wfw')
-    call getmem(zpby,jci1,jci2,ici1,ici2+1,1,kz,'moloch:zpby')
-    call getmem(zpbw,jci1,jci2+1,ici1,ici2,1,kz,'moloch:zpbw')
-    call getmem(mx2,jde1,jde2,ide1,ide2,'moloch:mx2')
-    call getmem(rmu,jde1ga,jde2ga,ide1,ide2,'moloch:rmu')
-    call getmem(rmv,jde1,jde2,ide1ga,ide2ga,'moloch:rmv')
+    call getmem(laplacian,jci1,jci2,ici1,ici2,1,kz,'moloch:laplacian')
+    call getmem(bdywtu,jdi1,jdi2,ici1,ici2,1,kz,'moloch:bdywtu')
+    call getmem(bdywtv,jci1,jci2,idi1,idi2,1,kz,'moloch:bdywtv')
+    call getmem(bdywtw,jci1,jci2,ici1,ici2,1,kz,'moloch:bdywtw')
+    call getmem(wwkw,jce1,jce2,ice1,ice2,2,kzp1,'moloch:wwkw')
+    call getmem(tetavf,jce1,jce2,ice1,ice2,2,kz,'moloch:tetavf')
+    call getmem(s,jce1,jce2,ice1,ice2,1,kzp1,'moloch:s')
+    call getmem(zdiv2,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,'moloch:zdiv2')
+    call getmem(wz,jce1gb,jce2gb,ice1gb,ice2gb,1,kz,'moloch:wz')
+    call getmem(p0,jce1gb,jce2gb,ice1gb,ice2gb,1,kz,'moloch:p0')
+    call getmem(wfw,jce1,jce2,ice1,ice2,1,kzp1,'moloch:wfw')
+    call getmem(wx,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,'moloch:wx')
+    call getmem(zpby,jce1,jce2,ici1,ice2ga,1,kz,'moloch:zpby')
+    call getmem(zpbw,jci1,jce2ga,ice1,ice2,1,kz,'moloch:zpbw')
+    if ( lrotllr ) then
+      call getmem(iden,jde1ga,jde2ga,ide1ga,ide2ga,'moloch:iden')
+    end if
+    call getmem(rmu,jde1ga,jde2ga,ide1ga,ide2ga,'moloch:rmu')
+    call getmem(rmv,jde1ga,jde2ga,ide1ga,ide2ga,'moloch:rmv')
+    call getmem(mxt2,jde1ga,jde2ga,ide1ga,ide2ga,'moloch:mxt2')
     call getmem(coru,jde1,jde2,ice1,ice2,'moloch:coru')
     call getmem(corv,jce1,jce2,ide1,ide2,'moloch:corv')
     if ( ibltyp == 2 ) then
@@ -189,35 +208,16 @@ module mod_moloch
         call getmem(chiten0,jci1,jci2,ici1,ici2,1,kz,1,ntr,'moloch:chiten0')
       end if
     end if
-    call getmem(ud,jde1ga,jde2ga,ice1ga,ice2ga,1,kz,'moloch:ud')
-    call getmem(vd,jce1ga,jce2ga,ide1ga,ide2ga,1,kz,'moloch:vd')
-    if ( ifrayd == 1 ) then
-      call getmem(zetau,jdi1,jdi2,ici1,ici2,1,kz,'moloch:zetau')
-      call getmem(zetav,jci1,jci2,idi1,idi2,1,kz,'moloch:zetav')
-    end if
-    if ( do_fulleq ) then
-      call getmem(qwltot,jci1,jci2,ici1,ici2,1,kz,'moloch:qwltot')
-      call getmem(qwitot,jci1,jci2,ici1,ici2,1,kz,'moloch:qwitot')
-    end if
+    call getmem(ud,jde1,jde2,ice1,ice2,1,kz,'moloch:ud')
+    call getmem(vd,jce1,jce2,ide1,ide2,1,kz,'moloch:vd')
+    call getmem(xkdamp,1,kz,'moloch:xkdamp')
     call getmem(xknu,1,kz,'moloch:xknu')
-    do concurrent ( k = 1:kz )
-      xknu(k) = xdamp + &
-        (1.0_rkx-xdamp) * sin(0.5_rkx*mathpi*(1.0_rkx-real(k-1,rkx)/kzm1))
-    end do
-    if ( do_filterpai ) then
-      call getmem(pf,jce1,jce2,ice1,ice2,1,kz,'moloch:pf')
-    end if
-    if ( do_filtertheta ) then
-      call getmem(tf,jce1,jce2,ice1,ice2,1,kz,'moloch:tf')
-    end if
   end subroutine allocate_moloch
 
   subroutine init_moloch
     implicit none
-    integer(ik4) :: i, j
-    call assignpnt(mddom%msfu,mu)
-    call assignpnt(mddom%msfv,mv)
-    call assignpnt(mddom%msfx,mx)
+    integer(ik4) :: i, j, k
+    call assignpnt(mddom%rlat,rlat)
     call assignpnt(mddom%hx,hx)
     call assignpnt(mddom%hy,hy)
     call assignpnt(mddom%xlat,xlat)
@@ -225,7 +225,10 @@ module mod_moloch
     call assignpnt(mddom%ht,ht)
     call assignpnt(sfs%psa,ps)
     call assignpnt(sfs%tg,ts)
+    call assignpnt(sfs%t2m,t2m)
     call assignpnt(mo_atm%fmz,fmz)
+    call assignpnt(mo_atm%rfmzu,rfmzu)
+    call assignpnt(mo_atm%rfmzv,rfmzv)
     call assignpnt(mo_atm%fmzf,fmzf)
     call assignpnt(mo_atm%pai,pai)
     call assignpnt(mo_atm%tetav,tetav)
@@ -235,25 +238,22 @@ module mod_moloch
     call assignpnt(mo_atm%vx,vx)
     call assignpnt(mo_atm%w,w)
     call assignpnt(mo_atm%tvirt,tvirt)
-    call assignpnt(mo_atm%zeta,zeta)
+    call assignpnt(mo_atm%zeta,z)
     call assignpnt(mo_atm%p,p)
     call assignpnt(mo_atm%t,t)
     call assignpnt(mo_atm%rho,rho)
     call assignpnt(mo_atm%qx,qx)
     call assignpnt(mo_atm%qs,qsat)
-    call assignpnt(mo_atm%qx,qv,iqv)
     call assignpnt(mo_atm%uten,uten)
     call assignpnt(mo_atm%vten,vten)
     call assignpnt(mo_atm%tten,tten)
-    call assignpnt(mo_atm%paiten,paiten)
     call assignpnt(mo_atm%qxten,qxten)
+    call assignpnt(mo_atm%qx,qv,iqv)
     call assignpnt(mo_atm%qxten,qvten,iqv)
     if ( ipptls > 0 ) then
       call assignpnt(mo_atm%qx,qc,iqc)
-      call assignpnt(mo_atm%qxten,qcten,iqc)
       if ( ipptls > 1 ) then
         call assignpnt(mo_atm%qx,qi,iqi)
-        call assignpnt(mo_atm%qxten,qiten,iqi)
         call assignpnt(mo_atm%qx,qr,iqr)
         call assignpnt(mo_atm%qx,qs,iqs)
       end if
@@ -266,10 +266,6 @@ module mod_moloch
       call assignpnt(mo_atm%trac,trac)
       call assignpnt(mo_atm%chiten,chiten)
     end if
-    if ( ifrayd == 1 ) then
-      call xtoustag(zeta,zetau)
-      call xtovstag(zeta,zetav)
-    end if
 #ifdef RCEMIP
     coru = 0.0_rkx
     corv = 0.0_rkx
@@ -277,20 +273,46 @@ module mod_moloch
     coru = eomeg2*sin(mddom%ulat(jde1:jde2,ice1:ice2)*degrad)
     corv = eomeg2*sin(mddom%vlat(jce1:jce2,ide1:ide2)*degrad)
 #endif
-    mx2 = mx * mx
-    rmu = d_one/mu
-    rmv = d_one/mv
     gzitak = gzita(zita,mo_ztop,mo_a0)
     gzitakh = gzita(zitah,mo_ztop,mo_a0)
-    dzita = mo_dzita
+    rdzita = 1.0_rkx / mo_dzita
     do concurrent ( j = jce1:jce2, i = ice1:ice2 )
       w(j,i,1) = d_zero
     end do
-    lrotllr = (iproj == 'ROTLLR')
+    do concurrent ( j = jde1:jde2, i = ide1:ide2 )
+      rmu(j,i) = d_one/mddom%msfu(j,i)
+      rmv(j,i) = d_one/mddom%msfv(j,i)
+    end do
+    call exchange_lrbt(rmu,1,jde1,jde2,ide1,ide2)
+    call exchange_lrbt(rmv,1,jde1,jde2,ide1,ide2)
+    if ( lrotllr ) then
+      iden(:,:) = 1.0_rkx
+      call assignpnt(mddom%msfx,mxt)
+      call assignpnt(iden,myt)
+      call assignpnt(mddom%msfu,mxu)
+      call assignpnt(iden,myu)
+      call assignpnt(mddom%msfv,mxv)
+      call assignpnt(iden,myv)
+      call assignpnt(rmv,rmxv)
+      call assignpnt(iden,rmyu)
+    else
+      call assignpnt(mddom%msfx,mxt)
+      call assignpnt(mddom%msfx,myt)
+      call assignpnt(mddom%msfu,mxu)
+      call assignpnt(mddom%msfu,myu)
+      call assignpnt(mddom%msfv,mxv)
+      call assignpnt(mddom%msfv,myv)
+      call assignpnt(rmv,rmxv)
+      call assignpnt(rmu,rmyu)
+    end if
+    do concurrent ( j = jde1:jde2, i = ide1:ide2 )
+      mxt2(j,i) = mxt(j,i) * myt(j,i)
+    end do
+    call exchange_lrbt(mxt2,1,jde1,jde2,ide1,ide2)
     jmin = jcross1
-    jmax = jcross2-1
+    jmax = jcross2
     imin = icross1
-    imax = icross2-1
+    imax = icross2
     if ( ma%bandflag ) then
       jmin = jcross1 - 2
       jmax = jcross2 + 2
@@ -301,242 +323,68 @@ module mod_moloch
       imin = icross1 - 2
       imax = icross2 + 2
     end if
-    do_nudge = ( iboudy == 1 .or. iboudy >= 4 )
+    do concurrent ( k = 1:kz )
+      xkdamp(k) = numax * ddamp * &
+        (1.0_rkx/(k+1.0_rkx) - 1.0_rkx/(kz+2.0_rkx))
+      xknu(k) = min(4.0_rkx/ds,numax)  * (0.55_rkx + 0.45_rkx * &
+        (real(kz-k+1,rkx)-1.0_rkx)/(real(kz,rkx)-1.0_rkx))
+    end do
+    call setup_bdywt(jdi1,jdi2,ici1,ici2,bdywtu,ba_ud)
+    call setup_bdywt(jci1,jci2,idi1,idi2,bdywtv,ba_vd)
+    call setup_bdywt(jci1,jci2,ici1,ici2,bdywtw,ba_cr)
+    do_divdamp = mo_divdamp
+    do_divfilter = mo_divfilter
+    do_apply_bdy = ( do_bdy .and. moloch_realcase .and. irceideal == 0 )
+    dtstepa = dtsec / real(mo_nadv,rkx)
+    dtsound = dtstepa / real(mo_nsound,rkx)
   end subroutine init_moloch
   !
-  ! Moloch dynamical integration engine
+  ! Moloch integration engine
   !
   subroutine moloch
     !@acc use nvtx
     implicit none
-    real(rkx) :: dtsound, dtstepa
     real(rkx) :: maxps, minps, pmax, pmin
-    real(rkx) :: fice, zdgz, lrt, tv
-    !real(rk8) :: jday
-    integer(ik4) :: i, j, k, n, nadv
+    integer(ik4) :: i, j, k, n
     integer(ik4) :: iconvec
-    logical :: do_apply_bdy
 #ifdef DEBUG
     character(len=dbgslen) :: subroutine_name = 'moloch'
     integer(ik4), save :: idindx = 0
     call time_begin(subroutine_name,idindx)
 #endif
     !@acc call nvtxStartRange("moloch")
-    dtstepa = dtsec / real(mo_nadv,rkx)
-    dtsound = dtstepa / real(mo_nsound,rkx)
+
     iconvec = 0
-    do_apply_bdy = ( do_bdy .and. do_nudge .and. &
-                     moloch_realcase .and. irceideal == 0 )
-    !@acc call nvtxStartRange("reset_tendencies")
+
     call reset_tendencies
-    !@acc call nvtxEndRange
-#ifdef STDPAR_FIXED
-    do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-#else
-    !$acc parallel loop collapse(3)
-    do k = 1, kz
-    do i = ice1, ice2
-    do j = jce1, jce2
-#endif
-      p(j,i,k) = (pai(j,i,k)**cpovr) * p00
-      qsat(j,i,k) = pfwsat(t(j,i,k),p(j,i,k))
-#ifndef STDPAR_FIXED
-    end do
-    end do
-#endif
-    end do
 
-    if ( ipptls > 0 ) then
-      if ( ipptls > 1 ) then
-        do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-          tvirt(j,i,k) = t(j,i,k) * (d_one + ep1*qv(j,i,k) - &
-                                     qc(j,i,k) - qi(j,i,k) - &
-                                     qr(j,i,k) - qs(j,i,k))
-        end do
-        if ( do_fulleq ) then
-          do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-            qwltot(j,i,k) = qc(j,i,k) + qr(j,i,k)
-            qwitot(j,i,k) = qi(j,i,k) + qs(j,i,k)
-          end do
-        end if
-      else
-        do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-          tvirt(j,i,k) = t(j,i,k) * (d_one + ep1*qv(j,i,k) - qc(j,i,k))
-        end do
-        if ( do_fulleq ) then
-          do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-            if ( t(j,i,k) >= tzero ) then
-              qwltot(j,i,k) = qc(j,i,k)
-            else if ( t(j,i,k) <= -20.0_rkx+tzero ) then
-              qwitot(j,i,k) = qc(j,i,k)
-            else
-              fice = (tzero-t(j,i,k))/20.0_rkx
-              qwltot(j,i,k) = qc(j,i,k) * (1.0_rkx-fice)
-              qwitot(j,i,k) = qc(j,i,k) * fice
-            end if
-          end do
-        end if
-      end if
-    else
-      do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-        tvirt(j,i,k) = t(j,i,k) * (d_one + ep1*qv(j,i,k))
-      end do
-      if ( do_fulleq ) then
-        do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-          qwltot(j,i,k) = d_zero
-          qwitot(j,i,k) = d_zero
-        end do
-      end if
-    end if
-
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      tetav(j,i,k) = tvirt(j,i,k)/pai(j,i,k)
-    end do
-
-    if ( idiag > 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        ten0(j,i,k) = t(j,i,k)
-        qen0(j,i,k) = qv(j,i,k)
-      end do
-    end if
-    if ( ichem == 1 ) then
-      if ( ichdiag > 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:ntr )
-          chiten0(j,i,k,n) = trac(j,i,k,n)
-        end do
-      end if
-    end if
-
-    if ( do_filterpai ) then
-      do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-        pf(j,i,k) = pai(j,i,k)
-      end do
-    end if
-    if ( do_fulleq ) then
-      if ( do_filtertheta ) then
-        do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-          tf(j,i,k) = tetav(j,i,k)
-        end do
-      end if
-    end if
     !
-    ! Lateral oundary condition
+    ! Dynamical core - update status variables to new timestep
+    ! Status variables : tetav, pai, ud, vd, qx
+    ! Update variables : t, ux, vx
+    !
+    call dynamical_core(dtstepa,dtsound)
+
+    !
+    ! Compute lateral boundary condition relaxation
+    ! Status variables : t, pai, ud, vd, qx
+    ! Update variables : t, pai, tvirt, tetav, ux, vx, qx
     !
     if ( do_apply_bdy ) then
-      !@acc call nvtxStartRange("boundary")
       call boundary
-      !@acc call nvtxEndRange
     end if
 
-    do nadv = 1, mo_nadv
-      call apply_bdy(dtstepa)
-      call sound(dtsound)
-      call advection(dtstepa)
-    end do ! Advection loop
-
-    if ( do_apply_bdy ) then
-      call reset_bdy( )
-    end if
-
-    if ( do_filterpai ) then
-      do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-        pai(j,i,k) = pai(j,i,k) - pf(j,i,k)
-      end do
-      !@acc call nvtxStartRange("filtpai")
-      call filtpai
-      !@acc call nvtxEndRange
-      do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-        pai(j,i,k) = pai(j,i,k) + pf(j,i,k)
-      end do
-    end if
-
-    if ( do_fulleq ) then
-      if ( do_filtertheta ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          tetav(j,i,k) = tetav(j,i,k) - tf(j,i,k)
-        end do
-        !@acc call nvtxStartRange("filttheta")
-        call filttheta
-        !@acc call nvtxEndRange
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          tetav(j,i,k) = tetav(j,i,k) + tf(j,i,k)
-        end do
-      end if
-    end if
-
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      tvirt(j,i,k) = tetav(j,i,k)*pai(j,i,k)
-    end do
-
-    if ( ipptls > 0 ) then
-      if ( ipptls > 1 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          t(j,i,k) = tvirt(j,i,k) / (d_one + ep1*qv(j,i,k) - &
-                         qc(j,i,k) - qi(j,i,k) - qr(j,i,k) - qs(j,i,k))
-        end do
-      else
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          t(j,i,k) = tvirt(j,i,k) / (d_one + ep1*qv(j,i,k) - qc(j,i,k))
-        end do
-      end if
-    else
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        t(j,i,k) = tvirt(j,i,k) / (d_one + ep1*qv(j,i,k))
-      end do
-    end if
-
-    if ( idiag > 0 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        tdiag%adh(j,i,k) = (t(j,i,k) - ten0(j,i,k)) * rdt
-        qdiag%adh(j,i,k) = (qv(j,i,k) - qen0(j,i,k)) * rdt
-      end do
-    end if
-
-    if ( ichem == 1 ) then
-      if ( ichdiag > 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:ntr )
-          cadvhdiag(j,i,k,n) = (trac(j,i,k,n) - chiten0(j,i,k,n)) * rdt
-        end do
-      end if
-    end if
-
+    !
+    ! Update variables : p, rho, qs, ps
+    !
     do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
       p(j,i,k) = (pai(j,i,k)**cpovr) * p00
       rho(j,i,k) = p(j,i,k)/(rgas*t(j,i,k))
-    end do
-
-    !jday = yeardayfrac(rcmtimer%idate)
-
-    do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-      zdgz = zeta(j,i,kz)*egrav
-      lrt = (tvirt(j,i,kz-1)-tvirt(j,i,kz))/(zeta(j,i,kz-1)-zeta(j,i,kz))
-      lrt = 0.65_rkx*lrt - 0.35_rkx*lrate
-      tv = tvirt(j,i,kz) - 0.5_rkx*zeta(j,i,kz)*lrt ! Mean temperature
-      ps(j,i) = p(j,i,kz) * exp(zdgz/(rgas*tv))
-    end do
-    !
-    ! Recompute saturation
-    !
-#ifdef STDPAR_FIXED
-    do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
-#else
-    !$acc parallel loop collapse(3)
-    do k = 1, kz
-    do i = ice1, ice2
-    do j = jce1, jce2
-#endif
       qsat(j,i,k) = pfwsat(t(j,i,k),p(j,i,k))
-#ifndef STDPAR_FIXED
     end do
-    end do
-#endif
-    end do
-    !
-    ! Prepare fields to be used in physical parametrizations.
-    !
-    !@acc call nvtxStartRange("uvstagtox")
-    call uvstagtox(u,v,ux,vx)
-    !@acc call nvtxEndRange
+
+    call extrapolate_surface_pressure( )
+
     !@acc call nvtxStartRange("mkslice")
     call mkslice
     !@acc call nvtxEndRange
@@ -553,12 +401,41 @@ module mod_moloch
       end if
     end if
     !
+    ! Update status adding extra terms
+    ! Status variables : t, p, ux, vx, qx
+    ! Recomputes       : pai, tetav, ud, vd, qx, qs
+    !
+    call status_update(dtsec)
+
+    !
+    ! ===========================
+    ! Diagnostic and end timestep
+    ! ===========================
+    !
     ! Mass check
     !
     if ( debug_level > 0 ) call massck
     !
-    ! Diagnostic and end timestep
-    !
+#ifdef DEBUG
+    do k = 1, kz
+      do i = ice1, ice2
+        do j = jce1, jce2
+          if ( (t(j,i,k) > 350.0_rkx) .or. t(j,i,k) < 170.0_rkx ) then
+            write(100+myid,*) 'On : ', myid
+            write(100+myid,*) 'At : ', i,j,k
+            write(100+myid,*) 'k pai u v w qv qc t tetav'
+            do n = 1, kz
+              write(100+myid,*) n, pai(j,i,n), u(j,i,n), v(j,i,n), &
+                        w(j,i,n), qv(j,i,n), qc(j,i,n), &
+                        t(j,i,n), tetav(j,i,n)
+            end do
+            flush(100+myid)
+            call fatal(__FILE__,__LINE__, 'error')
+          end if
+        end do
+      end do
+    end do
+#endif
     if ( syncro_rep%act( ) .and. rcmtimer%integrating( ) ) then
       maxps = maxval(ps(jci1:jci2,ici1:ici2))
       minps = minval(ps(jci1:jci2,ici1:ici2))
@@ -601,106 +478,87 @@ module mod_moloch
   end subroutine moloch
 
   subroutine boundary
+    !@acc use nvtx
     implicit none
     integer(ik4) :: i, j, k, n
-    call exchange_lrbt(u,1,jde1,jde2,ice1,ice2,1,kz)
-    call exchange_lrbt(v,1,jce1,jce2,ide1,ide2,1,kz)
-    call exchange_lrbt(tetav,1,jce1,jce2,ice1,ice2,1,kz)
-    call exchange_lrbt(pai,1,jce1,jce2,ice1,ice2,1,kz)
-    call exchange_lrbt(qx,1,jce1,jce2,ice1,ice2,1,kz,1,nqx)
-    if ( (iboudy == 1 .or. iboudy >= 5) .and. ichem == 1 ) then
-      call exchange_lrbt(trac,1,jce1,jce2,ice1,ice2,1,kz,1,ntr)
+    ! Newtonian factor
+    real(rkx), save :: tspectral = 0.0_rkx
+    !@acc call nvtxStartRange("boundary")
+
+    if ( idiag > 0 ) then
+      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+        ten0(j,i,k) = t(j,i,k)
+        qen0(j,i,k) = qv(j,i,k)
+      end do
     end if
-    if ( iboudy == 1 .or. iboudy >= 5 ) then
-      call nudge(iboudy,u,v,uten,vten,xub,xvb)
-      call nudge(iboudy,tetav,tten,xthb)
-      call nudge(iboudy,qv,qvten,xqb)
-      call nudge(iboudy,pai,paiten,xpaib)
-      if ( idiag > 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          tdiag%bdy(j,i,k) = tten(j,i,k)
-          qdiag%bdy(j,i,k) = qvten(j,i,k)
-        end do
-      end if
+    if ( ichem == 1 .and. ichdiag > 0 ) then
+      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:ntr )
+        chiten0(j,i,k,n) = trac(j,i,k,n)
+      end do
+    end if
+
+    ! Update external boundary point
+
+    call bdyval
+
+    if ( mo_top_nudge ) then
+      call motopnudge(t,u,v,w,0.0_rkx,dtsec)
+    end if
+
+    ! Davies boundary condition on internal point
+
+    call morelax(jdi1,jdi2,ici1,ici2,ba_ud,u,dub)
+    call morelax(jci1,jci2,idi1,idi2,ba_vd,v,dvb)
+    call morelax(jci1,jci2,ici1,ici2,ba_cr,t,xtb)
+    call morelax(jci1,jci2,ici1,ici2,ba_cr,pai,xpaib)
+    call morelax(jci1,jci2,ici1,ici2,ba_cr,qv,xqb)
+    call morelax(jci1,jci2,ici1,ici2,ba_cr,w,0.0_rkx)
+    if ( ipptls > 0 ) then
       if ( is_present_qc( ) ) then
-        call nudge(iboudy,qc,qcten,xlb)
+        call morelax(jci1,jci2,ici1,ici2,ba_cr,qc,xlb)
       end if
-      if ( is_present_qi( ) ) then
-        call nudge(iboudy,qi,qiten,xib)
-      end if
-      if ( ichem == 1 ) then
-        call monudgechi(trac,chiten)
-        if ( ichdiag > 0 ) then
-          do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:ntr )
-            cbdydiag(j,i,k,n) = chiten(j,i,k,n)
-          end do
+      if ( ipptls > 1 ) then
+        if ( is_present_qi( ) ) then
+          call morelax(jci1,jci2,ici1,ici2,ba_cr,qi,xib)
         end if
       end if
-    else if ( iboudy == 4 ) then
-      call sponge(uten,vten,xub,xvb)
-      call sponge(tten,xthb)
-      call sponge(qvten,xqb)
-      call sponge(paiten,xpaib)
-      if ( is_present_qc( ) ) then
-        call sponge(qcten,xlb)
-      end if
-      if ( is_present_qi( ) ) then
-        call sponge(qiten,xib)
-      end if
-      if ( idiag > 0 ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          tdiag%bdy(j,i,k) = tten(j,i,k)
-          qdiag%bdy(j,i,k) = qvten(j,i,k)
-        end do
+    end if
+
+    if ( ichem == 1 ) then
+      call morelax_chiten(trac)
+    end if
+
+    if ( mo_spectral_nudge ) then
+      tspectral = tspectral + dtsec
+      if ( int(mod(tspectral,dtrad)) == 0 ) then
+        call mospectral_nudge(jce1,jce2,ice1,ice2,jci1,jci1,ici1,ici2,t,xtb)
+        call mospectral_nudge(jde1,jde2,ice1,ice2,jdi1,jdi2,ici1,ici2,u,dub)
+        call mospectral_nudge(jce1,jce2,ide1,ide2,jci1,jci2,idi1,idi2,v,dvb)
       end if
     end if
+
+    if ( idiag > 0 ) then
+      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+        tdiag%bdy(j,i,k) = (t(j,i,k) - ten0(j,i,k)) * rdt
+        qdiag%bdy(j,i,k) = (qv(j,i,k) - qen0(j,i,k)) * rdt
+      end do
+    end if
+    if ( ichem == 1 .and. ichdiag > 0 ) then
+      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:ntr )
+        cbdydiag(j,i,k,n) = (trac(j,i,k,n) - chiten0(j,i,k,n)) * rdt
+      end do
+    end if
+
+    call uvstagtouvx(u,v,ux,vx)
+
+    call temp_to_tvirt( )
+
+    do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
+      tetav(j,i,k) = tvirt(j,i,k)/pai(j,i,k)
+    end do
+
+    !@acc call nvtxEndRange
   end subroutine boundary
-
-  subroutine divergence_filter( )
-    implicit none
-    integer(ik4) :: j, i, k
-    call exchange_lrbt(zdiv2,1,jci1,jci2,ici1,ici2,1,kz)
-    do concurrent ( j = jcii1:jcii2, i = icii1:icii2, k = 1:kz )
-      p3d(j,i,k) = 0.125_rkx * (zdiv2(j-1,i,k) + zdiv2(j+1,i,k) + &
-                                zdiv2(j,i-1,k) + zdiv2(j,i+1,k)) - &
-                   0.5_rkx * zdiv2(j,i,k)
-    end do
-    do concurrent ( j = jcii1:jcii2, i = icii1:icii2, k = 1:kz )
-      zdiv2(j,i,k) = zdiv2(j,i,k) + mo_anu2 * xknu(k) * p3d(j,i,k)
-    end do
-  end subroutine divergence_filter
-
-  subroutine filtpai
-    implicit none
-    integer(ik4) :: j, i, k
-
-    call exchange_lrbt(pai,1,jce1,jce2,ice1,ice2,1,kz)
-
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      p3d(j,i,k) = 0.125_rkx * (pai(j-1,i,k) + pai(j+1,i,k) + &
-                                pai(j,i-1,k) + pai(j,i+1,k)) - &
-                   0.5_rkx * pai(j,i,k)
-    end do
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      pai(j,i,k) = pai(j,i,k) + nupaitq * p3d(j,i,k)
-    end do
-  end subroutine filtpai
-
-  subroutine filttheta
-    implicit none
-    integer(ik4) :: j, i, k
-
-    call exchange_lrbt(tetav,1,jce1,jce2,ice1,ice2,1,kz)
-
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      p3d(j,i,k) = 0.125_rkx * (tetav(j-1,i,k) + tetav(j+1,i,k) + &
-                                tetav(j,i-1,k) + tetav(j,i+1,k)) - &
-                   0.5_rkx * tetav(j,i,k)
-    end do
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      tetav(j,i,k) = tetav(j,i,k) + nupaitq * p3d(j,i,k)
-    end do
-  end subroutine filttheta
 
   subroutine sound(dts)
     !@acc use nvtx
@@ -708,44 +566,42 @@ module mod_moloch
     real(rkx), intent(in) :: dts
     integer(ik4) :: i, j, k, nsound
     real(rkx) :: dtrdx, dtrdy, dtrdz, zcs2
-    real(rkx), dimension(jci1:jci2,ici1:ici2,2:kzp1) :: wwkw
-    real(rkx) :: zrfmzum, zrfmzvm, zrfmzup, zrfmzvp
     real(rkx) :: zum, zup, zvm, zvp, zuh, zvh
-    real(rkx) :: zrom1w, zwexpl, zqs, zdth, zu, zd, zrapp
+    real(rkx) :: zrom1w, zwexpl, zu, zd, zrapp
     real(rkx) :: zcx, zcy, zfz
     real(rkx) :: zrom1u, zcor1u, zrom1v, zcor1v
 
     !@acc call nvtxStartRange("sound")
-    dtrdx = dts/dx
-    dtrdy = dts/dx
-    dtrdz = dts/dzita
+    dtrdx = dts*rdx
+    dtrdy = dts*rdx
+    dtrdz = dts*rdzita
     zcs2 = dtrdz**2*rdrcv
 
-    do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-      wwkw(j,i,kzp1) = d_zero
+    call exchange_lrbt(tetav,1,jce1,jce2,ice1,ice2,1,kz)
+
+    do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 2:kz )
+      tetavf(j,i,k) = 0.5_rkx * (tetav(j,i,k-1)+tetav(j,i,k))
     end do
-
-    !  sound waves
-
-    if ( .not. do_fulleq ) then
-      call exchange_lrbt(tetav,1,jce1,jce2,ice1,ice2,1,kz)
-    end if
 
     do nsound = 1, mo_nsound
 
-      call exchange(u,1,jde1,jde2,ice1,ice2,1,kz)
-      call exchange(v,1,jce1,jce2,ide1,ide2,1,kz)
+      call exchange_lr(u,1,jde1,jde2,ice1,ice2,1,kz)
+      call exchange_bt(v,1,jce1,jce2,ide1,ide2,1,kz)
+
+      do concurrent ( j = jde1:jde2, i = ice1:ice2, k = 1:kz )
+        ud(j,i,k) = u(j,i,k)
+      end do
+      do concurrent ( j = jce1:jce2, i = ide1:ide2, k = 1:kz )
+        vd(j,i,k) = v(j,i,k)
+      end do
 
       ! partial definition of the generalized vertical velocity
 
       do concurrent ( j = jci1:jci2, i = ici1:ici2 )
         zuh = u(j,i,kz) * hx(j,i) + u(j+1,i,kz) * hx(j+1,i)
         zvh = v(j,i,kz) * hy(j,i) + v(j,i+1,kz) * hy(j,i+1)
-        w(j,i,kzp1) = 0.5_rkx * (zuh+zvh)
-      end do
-
-      do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-        s(j,i,kzp1) = -w(j,i,kzp1)
+        s(j,i,kzp1) = -0.5_rkx * (zuh+zvh)
+        w(j,i,kzp1) = -s(j,i,kzp1)
       end do
 
       ! Equation 10, generalized vertical velocity
@@ -761,38 +617,23 @@ module mod_moloch
       ! Part of divergence (except w contribution) put in zdiv2
       ! Equation 16
 
-      if ( lrotllr ) then
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          zrfmzum = d_two / (fmz(j,i,k) + fmz(j-1,i,k))
-          zrfmzvm = d_two / (fmz(j,i,k) + fmz(j,i-1,k))
-          zrfmzup = d_two / (fmz(j,i,k) + fmz(j+1,i,k))
-          zrfmzvp = d_two / (fmz(j,i,k) + fmz(j,i+1,k))
-          zum = dtrdx * u(j,i,k) * zrfmzum
-          zup = dtrdx * u(j+1,i,k) * zrfmzup
-          zvm = dtrdy * v(j,i,k) * zrfmzvm * rmv(j,i)
-          zvp = dtrdy * v(j,i+1,k) * zrfmzvp * rmv(j,i+1)
-          zdiv2(j,i,k) = fmz(j,i,k) * mx(j,i) * ((zup-zum) + (zvp-zvm))
-        end do
-      else
-        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          zrfmzum = d_two / (fmz(j,i,k) + fmz(j-1,i,k))
-          zrfmzvm = d_two / (fmz(j,i,k) + fmz(j,i-1,k))
-          zrfmzup = d_two / (fmz(j,i,k) + fmz(j+1,i,k))
-          zrfmzvp = d_two / (fmz(j,i,k) + fmz(j,i+1,k))
-          zum = dtrdx * u(j,i,k)   * rmu(j,i)   * zrfmzum
-          zup = dtrdx * u(j+1,i,k) * rmu(j+1,i) * zrfmzup
-          zvm = dtrdy * v(j,i,k)   * rmv(j,i)   * zrfmzvm
-          zvp = dtrdy * v(j,i+1,k) * rmv(j,i+1) * zrfmzvp
-          zdiv2(j,i,k) = mx2(j,i) * fmz(j,i,k) * ((zup-zum)+(zvp-zvm))
-        end do
-      end if
+      do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
+        zum = dtrdx * u(j,i,k)   * rfmzu(j,i,k)   * rmyu(j,i)
+        zup = dtrdx * u(j+1,i,k) * rfmzu(j+1,i,k) * rmyu(j+1,i)
+        zvm = dtrdy * v(j,i,k)   * rfmzv(j,i,k)   * rmxv(j,i)
+        zvp = dtrdy * v(j,i+1,k) * rfmzv(j,i+1,k) * rmxv(j,i+1)
+        zdiv2(j,i,k) = fmz(j,i,k) * mxt2(j,i) * ((zup-zum) + (zvp-zvm))
+      end do
 
       if ( do_divdamp ) then
-        call divdamp(dts)
+        call divergence_damping(dts)
+      end if
+      if ( do_divfilter ) then
+        call divergence_diffusion
       end if
 
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        zdiv2(j,i,k) = zdiv2(j,i,k) + dtrdz * fmz(j,i,k) * &
+        zdiv2(j,i,k) = zdiv2(j,i,k) + bdywtw(j,i,k) * dtrdz * fmz(j,i,k) * &
                   (s(j,i,k) - s(j,i,k+1))
       end do
 
@@ -800,24 +641,11 @@ module mod_moloch
 
       do concurrent ( j = jci1:jci2, i = ici1:ici2 )
         do k = kz, 2, -1
-          deltaw(j,i,k) = -w(j,i,k)
           ! explicit w:
           !    it must be consistent with the initialization of pai
-          zrom1w = 0.5_rkx * cpd * fmzf(j,i,k) * &
-                   (tetav(j,i,k-1)+tetav(j,i,k))
-          zrom1w = zrom1w - cpd * w(j,i,k) * &
-                   fmzf(j,i,k)*fmzf(j,i,k) * &
-                   real(nsound,rkx) * dtrdz * &
-                   (tetav(j,i,k-1)-tetav(j,i,k)) !! GW
-          if ( qv(j,i,k) > 0.96_rkx*qsat(j,i,k) .and. &
-                w(j,i,k) > 0.1_rkx ) then
-            zqs = 0.5_rkx*(qsat(j,i,k)+qsat(j,i,k-1))
-            zdth = egrav*w(j,i,k)*real(nsound-1,rkx)*dts*wlhv*wlhv* &
-              zqs/(cpd*pai(j,i,k-1)*rwat*t(j,i,k-1)*t(j,i,k-1))
-            zrom1w = zrom1w + zdth*fmzf(j,i,k)
-          end if
-          ! explicit w:
-          !    it must be consistent with the initialization of pai
+          tetavf(j,i,k) = tetavf(j,i,k) - w(j,i,k)*fmzf(j,i,k) * &
+               dtrdz * (tetav(j,i,k-1) - tetav(j,i,k))
+          zrom1w = cpd * tetavf(j,i,k) * fmzf(j,i,k)
           zwexpl = w(j,i,k) - zrom1w * dtrdz * &
                    (pai(j,i,k-1) - pai(j,i,k)) - egrav*dts
           zwexpl = zwexpl + rdrcv * zrom1w * dtrdz * &
@@ -836,188 +664,116 @@ module mod_moloch
       end do
 
       ! 2nd loop for the tridiagonal inversion
+
       do concurrent ( j = jci1:jci2, i = ici1:ici2 )
         do k = 2, kz
           w(j,i,k) = w(j,i,k) + wwkw(j,i,k)*w(j,i,k-1)
-          deltaw(j,i,k) = deltaw(j,i,k) + w(j,i,k)
         end do
       end do
 
       ! new Exner function (Equation 19)
 
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        zdiv2(j,i,k) = zdiv2(j,i,k) + dtrdz * fmz(j,i,k) * &
-                  (w(j,i,k) - w(j,i,k+1))
-      end do
-
-      if ( do_fulleq ) then
-        if ( ipptls > 0 ) then
-          do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-            zdiv2(j,i,k) = zdiv2(j,i,k) * &
-                   (d_one + 0.86_rkx * qv(j,i,k) + &
-                            3.2_rkx * qc(j,i,k)) / &
-                   (d_one + 0.96_rkx * qv(j,i,k) + &
-                            4.8_rkx * qc(j,i,k))
-            tetav(j,i,k) = tetav(j,i,k) * &
-                   (d_one + rdrcv*zdiv2(j,i,k) * &
-                    (0.25_rkx * qv(j,i,k) +      &
-                     4.2_rkx * qwltot(j,i,k) +   &
-                     2.1_rkx * qwitot(j,i,k)))
-          end do
-        end if
-        call exchange_lrbt(tetav,1,jce1,jce2,ice1,ice2,1,kz)
-      end if
-
-      if ( mo_divfilter ) call divergence_filter( )
-
-      ! horizontal momentum equations
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        pai(j,i,k) = pai(j,i,k) * (d_one - rdrcv*zdiv2(j,i,k))
+        pai(j,i,k) = pai(j,i,k) * (d_one - rdrcv * &
+            (zdiv2(j,i,k) + (dtrdz * fmz(j,i,k) * (w(j,i,k) - w(j,i,k+1)))))
       end do
 
       call exchange_lrbt(pai,1,jce1,jce2,ice1,ice2,1,kz)
-      call exchange_lrbt(deltaw,1,jce1,jce2,ice1,ice2,1,kzp1)
 
-      do concurrent ( j = jde1ga:jde2ga, i = ice1ga:ice2ga, k = 1:kz )
-        ud(j,i,k) = u(j,i,k)
-      end do
-      do concurrent ( j = jce1ga:jce2ga, i = ide1ga:ide2ga, k = 1:kz )
-        vd(j,i,k) = v(j,i,k)
-      end do
+      ! horizontal momentum equations
 
-      if ( lrotllr ) then
+      do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
+        zcx = dtrdx * mxu(j,i)
+        zfz = egrav * dts
+        zrom1u = 0.5_rkx * cpd * (tetav(j-1,i,k) + tetav(j,i,k))
+        zcor1u = coru(j,i) * dts * vd(j,i,k)
         ! Equation 17
-        do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-          zcx = dtrdx * mu(j,i)
-          zfz = egrav * dts + 0.25_rkx * &
-              (deltaw(j-1,i,k) + deltaw(j-1,i,k+1) + &
-               deltaw(j,i,k)   + deltaw(j,i,k+1))
-          zrom1u = 0.5_rkx * cpd * (tetav(j-1,i,k) + tetav(j,i,k))
-          zcor1u = coru(j,i) * dts * 0.25_rkx * &
-                 (vd(j,i,k) + vd(j-1,i,k) + vd(j-1,i+1,k) + vd(j,i+1,k))
-          ! Equation 17
-          u(j,i,k) = u(j,i,k) + zcor1u - &
-                     zfz * hx(j,i) * gzitakh(k) - &
-                     zcx * zrom1u * (pai(j,i,k) - pai(j-1,i,k))
-        end do
+        u(j,i,k) = u(j,i,k) + bdywtu(j,i,k) * ( zcor1u - &
+                   zfz * hx(j,i) * gzitakh(k) - &
+                   zcx * zrom1u * (pai(j,i,k) - pai(j-1,i,k)))
+      end do
+      do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
+        zcy = dtrdy * myv(j,i)
+        zfz = egrav * dts
+        zrom1v = 0.5_rkx * cpd * (tetav(j,i-1,k) + tetav(j,i,k))
+        zcor1v = corv(j,i) * dts * ud(j,i,k)
         ! Equation 18
-        do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-          zcy = dtrdy
-          zfz = egrav * dts + 0.25_rkx * &
-              (deltaw(j,i-1,k) + deltaw(j,i-1,k+1) + &
-               deltaw(j,i,k)   + deltaw(j,i,k+1))
-          zrom1v = 0.5_rkx * cpd * (tetav(j,i-1,k) + tetav(j,i,k))
-          zcor1v = corv(j,i) * dts * 0.25_rkx * &
-                 (ud(j,i,k) + ud(j,i-1,k) + ud(j+1,i,k) + ud(j+1,i-1,k))
-          ! Equation 18
-          v(j,i,k) = v(j,i,k) - zcor1v - &
-                     zfz * hy(j,i) * gzitakh(k) -  &
-                     zcy * zrom1v * (pai(j,i,k) - pai(j,i-1,k))
-        end do
-      else
-        do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-          zcx = dtrdx * mu(j,i)
-          zfz = egrav * dts + 0.25_rkx * &
-              (deltaw(j-1,i,k) + deltaw(j-1,i,k+1) + &
-               deltaw(j,i,k)   + deltaw(j,i,k+1))
-          zrom1u = 0.5_rkx * cpd * (tetav(j-1,i,k) + tetav(j,i,k))
-          zcor1u = coru(j,i) * dts * 0.25_rkx * &
-                 (vd(j,i,k) + vd(j-1,i,k) + vd(j-1,i+1,k) + vd(j,i+1,k))
-          ! Equation 17
-          u(j,i,k) = u(j,i,k) + zcor1u - &
-                     zfz * hx(j,i) * gzitakh(k) - &
-                     zcx * zrom1u * (pai(j,i,k) - pai(j-1,i,k))
-        end do
-        do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-          zcy = dtrdy * mv(j,i)
-          zfz = egrav * dts + 0.25_rkx * &
-              (deltaw(j,i-1,k) + deltaw(j,i-1,k+1) + &
-               deltaw(j,i,k)   + deltaw(j,i,k+1))
-          zrom1v = 0.5_rkx * cpd * (tetav(j,i-1,k) + tetav(j,i,k))
-          zcor1v = corv(j,i) * dts * 0.25_rkx * &
-                 (ud(j,i,k) + ud(j,i-1,k) + ud(j+1,i,k) + ud(j+1,i-1,k))
-          ! Equation 18
-          v(j,i,k) = v(j,i,k) - zcor1v - &
-                     zfz * hy(j,i) * gzitakh(k) -  &
-                     zcy * zrom1v * (pai(j,i,k) - pai(j,i-1,k))
-        end do
-      end if
+        v(j,i,k) = v(j,i,k) + bdywtv(j,i,k) * (-zcor1v - &
+                   zfz * hy(j,i) * gzitakh(k) - &
+                   zcy * zrom1v * (pai(j,i,k) - pai(j,i-1,k)))
+      end do
 
     end do ! sound loop
 
     ! complete computation of generalized vertical velocity
     ! Complete Equation 10
+
     do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 2:kz )
       s(j,i,k) = (w(j,i,k) + s(j,i,k)) * fmzf(j,i,k)
     end do
     do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-      s(j,i,1) = d_zero
-      s(j,i,kzp1) = d_zero
-      w(j,i,kzp1) = w(j,i,kz)
+      s(j,i,1) = 0.0_rkx
+      s(j,i,kzp1) = 0.0_rkx
     end do
     !@acc call nvtxEndRange
   end subroutine sound
 
-  subroutine divdamp(dts)
+  subroutine divergence_diffusion
+    implicit none
+    integer(ik4) :: j, i, k
+
+    call exchange_lrbt(zdiv2,1,jce1,jce2,ice1,ice2,1,kz)
+    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+      laplacian(j,i,k) = (zdiv2(j-1,i,k)+zdiv2(j+1,i,k) + &
+           zdiv2(j,i-1,k)+zdiv2(j,i+1,k) - 4.0_rkx*zdiv2(j,i,k))
+    end do
+    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+      zdiv2(j,i,k) = zdiv2(j,i,k) + xknu(k) * laplacian(j,i,k)
+    end do
+  end subroutine divergence_diffusion
+
+  subroutine divergence_damping(dts)
     implicit none
     real(rkx), intent(in) :: dts
     integer(ik4) :: i, j, k
-    real(rkx) :: ddamp
+    real(rkx) :: xdam, dxrdt
 
-    call exchange_lrbt(zdiv2,1,jci1,jci2,ici1,ici2,1,kz)
-    ddamp = 0.125_rkx * (dx/dts)
-    if ( lrotllr ) then
-      do concurrent ( j = jdii1:jdii2, i = ici1:ici2, k = 1:kz )
-        u(j,i,k) = u(j,i,k) + &
-                xknu(k)*ddamp*mu(j,i)*(zdiv2(j,i,k)-zdiv2(j-1,i,k))
-      end do
-      do concurrent ( j = jci1:jci2, i = idii1:idii2, k = 1:kz )
-        v(j,i,k) = v(j,i,k) + &
-                xknu(k)*ddamp*(zdiv2(j,i,k)-zdiv2(j,i-1,k))
-      end do
-    else
-      do concurrent ( j = jdii1:jdii2, i = ici1:ici2, k = 1:kz )
-        u(j,i,k) = u(j,i,k) + &
-                xknu(k)*ddamp*mu(j,i)*(zdiv2(j,i,k)-zdiv2(j-1,i,k))
-      end do
-      do concurrent ( j = jci1:jci2, i = idii1:idii2, k = 1:kz )
-        v(j,i,k) = v(j,i,k) + &
-                xknu(k)*ddamp*mv(j,i)*(zdiv2(j,i,k)-zdiv2(j,i-1,k))
-      end do
-    end if
-    ! Horizontal diffusion
-    ddamp = xdamp * 0.015625_rkx/dts
-    do concurrent ( j = jcii1:jcii2, i = icii1:icii2, k = 1:kz )
-      p3d(j,i,k) = 0.125_rkx * (zdiv2(j-1,i,k) + zdiv2(j+1,i,k) + &
-                                zdiv2(j,i-1,k) + zdiv2(j,i+1,k)) - &
-                   0.5_rkx * zdiv2(j,i,k)
+    dxrdt = dx/dts
+    call exchange_lrbt(zdiv2,1,jce1,jce2,ice1,ice2,1,kz)
+    do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
+      xdam = dxrdt * xkdamp(k) * mxu(j,i)
+      u(j,i,k) = u(j,i,k) + xdam * (zdiv2(j,i,k)-zdiv2(j-1,i,k))
     end do
-    do concurrent ( j = jcii1:jcii2, i = icii1:icii2, k = 1:kz )
-      zdiv2(j,i,k) = zdiv2(j,i,k) + ddamp * p3d(j,i,k)
+    do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
+      xdam = dxrdt * xkdamp(k) * myv(j,i)
+      v(j,i,k) = v(j,i,k) + xdam * (zdiv2(j,i,k)-zdiv2(j,i-1,k))
     end do
-  end subroutine divdamp
+  end subroutine divergence_damping
 
   subroutine advection(dta)
     !@acc use nvtx
     implicit none
     real(rkx), intent(in) :: dta
-    integer(ik4) :: n
+    integer(ik4) :: i, j, k, n
     real(rkx), pointer, contiguous, dimension(:,:,:) :: ptr => null( )
+    real(rkx) :: tanx, tany
 
     !@acc call nvtxStartRange("advection")
 
     ! Compute U,V on cross points
-    call uvstagtox(u,v,ux,vx)
+    call uvstagtouvx(u,v,ux,vx)
+    call zstagtoh(w,wx)
 
     ! Compute TKE if required on zita levels
     if ( ibltyp == 2 ) then
-      call wstagtox(tke,tkex)
+      call zstagtoh(tke,tkex)
     end if
 
     call wafone(tetav,dta)
     call wafone(pai,dta)
     call wafone(ux,dta)
     call wafone(vx,dta)
+    call wafone(wx,dta)
 
     call wafone(qv,dta)
     if ( ipptls > 0 ) then
@@ -1036,12 +792,26 @@ module mod_moloch
       end do
     end if
 
+    !!! Curvature terms !!!
+
+    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+      tanx = (mxu(j+1,i)-mxu(j,i))*rdx
+      tany = (myv(j,i+1)-myv(j,i))*rdx
+      ux(j,i,k) = ux(j,i,k) + &
+            (ux(j,i,k) * vx(j,i,k) * tanx - &
+             vx(j,i,k) * vx(j,i,k) * tany) * dta
+      vx(j,i,k) = vx(j,i,k) + &
+            (ux(j,i,k) * vx(j,i,k) * tany - &
+             ux(j,i,k) * ux(j,i,k) * tanx) * dta
+    end do
+
     ! Interpolate on staggered points
-    call xtouvstag(ux,vx,u,v)
+    call uvxtouvstag(ux,vx,u,v)
+    call htozstag(wx,w)
 
     if ( ibltyp == 2 ) then
       ! Back to half-levels
-      call xtowstag(tkex,tke)
+      call htozstag(tkex,tke)
     end if
     !@acc call nvtxEndRange
   end subroutine advection
@@ -1054,8 +824,7 @@ module mod_moloch
     real(rkx) :: dtrdx, dtrdy, dtrdz
     real(rkx), parameter :: wlow  = 0.0_rkx
     real(rkx), parameter :: whigh = 2.0_rkx
-    real(rkx) :: zamu, is, r, b, zphi, zzden, zdv
-    real(rkx) :: zhxvtn, zhxvts, zcostx
+    real(rkx) :: zamu, is, r, b, zphi, zdv, znum, zden
     real(rkx) :: zrfmu, zrfmd
     real(rkx) :: zrfmn, zrfms
     real(rkx) :: zrfme, zrfmw
@@ -1063,20 +832,20 @@ module mod_moloch
     integer(ik4) :: ih, ihm1
     integer(ik4) :: jh, jhm1
 
-    dtrdx = dta/dx
-    dtrdy = dta/dx
-    dtrdz = dta/dzita
+    dtrdx = dta*rdx
+    dtrdy = dta*rdx
+    dtrdz = dta*rdzita
     if ( do_vadvtwice ) then
       dtrdz = 0.5_rkx * dtrdz
     end if
 
     ! Vertical advection
-    do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+    do concurrent ( j = jce1:jce2, i = ice1:ice2 )
       wfw(j,i,1) = d_zero
       wfw(j,i,kzp1) = d_zero
     end do
 
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kzm1 )
+    do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kzm1 )
       zamu = s(j,i,k+1) * dtrdz
       if ( zamu >= d_zero ) then
         is = d_one
@@ -1089,24 +858,32 @@ module mod_moloch
         k1p1 = k
         if ( k1 < 1 ) k1 = 1
       end if
-      zzden = pp(j,i,k)-pp(j,i,k+1)
-      zzden = sign(max(abs(zzden),minden),zzden)
-      r = (pp(j,i,k1)-pp(j,i,k1p1))/zzden
+      znum = pp(j,i,k1) - pp(j,i,k1p1)
+      zden = pp(j,i,k) - pp(j,i,k+1)
+      if ( abs(zden) < minden ) then
+        if ( abs(znum) < minnum ) then
+          r = 1.0_rkx
+        else
+          r = 0.0_rkx
+        end if
+      else
+        r = znum/zden
+      end if
       b = max(wlow, min(whigh, max(r, min(d_two*r,d_one))))
       zphi = is + zamu * b - is * b
       wfw(j,i,k+1) = 0.5_rkx * s(j,i,k+1) * ((d_one+zphi)*pp(j,i,k+1) + &
                                              (d_one-zphi)*pp(j,i,k))
     end do
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+    do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
       zrfmu = dtrdz * fmz(j,i,k)/fmzf(j,i,k)
       zrfmd = dtrdz * fmz(j,i,k)/fmzf(j,i,k+1)
       zdv = (s(j,i,k)*zrfmu - s(j,i,k+1)*zrfmd) * pp(j,i,k)
-      wz(j,i,k) = pp(j,i,k) - &
-        wfw(j,i,k)*zrfmu + wfw(j,i,k+1)*zrfmd + zdv
+      wz(j,i,k) = pp(j,i,k) - wfw(j,i,k)*zrfmu + wfw(j,i,k+1)*zrfmd + zdv
     end do
 
     if ( do_vadvtwice ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kzm1 )
+
+      do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kzm1 )
         zamu = s(j,i,k+1) * dtrdz
         if ( zamu >= d_zero ) then
           is = d_one
@@ -1119,198 +896,120 @@ module mod_moloch
           k1p1 = k
           if ( k1 < 1 ) k1 = 1
         end if
-        zzden = wz(j,i,k)-wz(j,i,k+1)
-        zzden = sign(max(abs(zzden),minden),zzden)
-        r = (wz(j,i,k1)-wz(j,i,k1p1))/zzden
+        znum = wz(j,i,k1) - wz(j,i,k1p1)
+        zden = wz(j,i,k) - wz(j,i,k+1)
+        if ( abs(zden) < minden ) then
+          if ( abs(znum) < minnum ) then
+            r = 1.0_rkx
+          else
+            r = 0.0_rkx
+          end if
+        else
+          r = znum/zden
+        end if
         b = max(wlow, min(whigh, max(r, min(d_two*r,d_one))))
         zphi = is + zamu * b - is * b
         wfw(j,i,k+1) = 0.5_rkx * s(j,i,k+1) * &
           ((d_one+zphi)*wz(j,i,k+1) + (d_one-zphi)*wz(j,i,k))
       end do
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+      do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
         zrfmu = dtrdz * fmz(j,i,k)/fmzf(j,i,k)
         zrfmd = dtrdz * fmz(j,i,k)/fmzf(j,i,k+1)
         zdv = (s(j,i,k)*zrfmu - s(j,i,k+1)*zrfmd) * wz(j,i,k)
-        wz(j,i,k) = wz(j,i,k) - wfw(j,i,k)*zrfmu + &
-                                wfw(j,i,k+1)*zrfmd + zdv
+        wz(j,i,k) = wz(j,i,k) - wfw(j,i,k)*zrfmu + wfw(j,i,k+1)*zrfmd + zdv
       end do
+
     end if
 
-    if ( ma%has_bdybottom ) then
-      do concurrent ( j = jci1:jci2, k = 1:kz )
-        wz(j,ice1,k) = pp(j,ice1,k)
-      end do
-    end if
-    if ( ma%has_bdytop ) then
-      do concurrent ( j = jci1:jci2, k = 1:kz )
-        wz(j,ice2,k) = pp(j,ice2,k)
-      end do
-    end if
+    call exchange_bt(wz,2,jce1,jce2,ice1,ice2,1,kz)
 
-    call exchange_bt(wz,2,jci1,jci2,ice1,ice2,1,kz)
-
-    if ( lrotllr ) then
-
-      ! Meridional advection
-      do concurrent ( j = jci1:jci2, i = ici1:ici2+1, k = 1:kz )
-        zamu = v(j,i,k) * dtrdy
-        if ( zamu > d_zero ) then
-          is = d_one
-          ih = i-1
-        else
-          is = -d_one
-          ih = min(i+1,imax)
-        end if
-        ihm1 = max(ih-1,imin)
-        zzden = wz(j,i,k)-wz(j,i-1,k)
-        zzden = sign(max(abs(zzden),minden),zzden)
-        r = (wz(j,ih,k)-wz(j,ihm1,k))/zzden
-        b = max(wlow, min(whigh, max(r, min(d_two*r,d_one))))
-        zphi = is + zamu*b - is*b
-        zpby(j,i,k) = 0.5_rkx * v(j,i,k) * &
-            ((d_one+zphi)*wz(j,i-1,k) + (d_one-zphi)*wz(j,i,k))
-      end do
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        zhxvtn = dtrdy * rmv(j,i+1) * mx(j,i)
-        zhxvts = dtrdy * rmv(j,i) * mx(j,i)
-        zrfmn = zhxvtn * d_two * fmz(j,i,k)/(fmz(j,i,k)+fmz(j,i+1,k))
-        zrfms = zhxvts * d_two * fmz(j,i,k)/(fmz(j,i,k)+fmz(j,i-1,k))
-        zdv = (v(j,i+1,k) * zrfmn - v(j,i,k) * zrfms) * pp(j,i,k)
-        p0(j,i,k) = wz(j,i,k) + &
-              zpby(j,i,k)*zrfms - zpby(j,i+1,k)*zrfmn + zdv
-      end do
-
-      if ( ma%has_bdyleft ) then
-        do concurrent ( i = ici1:ici2, k = 1:kz )
-          p0(jce1,i,k) = pp(jce1,i,k)
-        end do
+    ! Meridional advection
+    do concurrent ( j = jce1:jce2, i = ici1:ice2ga, k = 1:kz )
+      zamu = v(j,i,k) * myv(j,i) * dtrdy
+      if ( zamu > d_zero ) then
+        is = d_one
+        ih = i-1
+      else
+        is = -d_one
+        ih = min(i+1,imax)
       end if
-
-      if ( ma%has_bdyright ) then
-        do concurrent ( i = ici1:ici2, k = 1:kz )
-          p0(jce2,i,k) = pp(jce2,i,k)
-        end do
-      end if
-
-      call exchange_lr(p0,2,jce1,jce2,ici1,ici2,1,kz)
-
-      ! Zonal advection
-
-      do concurrent ( j = jci1:jci2+1, i = ici1:ici2, k = 1:kz )
-        zamu = u(j,i,k) * mu(j,i) * dtrdx
-        if ( zamu > d_zero ) then
-          is = d_one
-          jh = j-1
+      ihm1 = max(ih-1,imin)
+      znum = wz(j,ih,k) - wz(j,ihm1,k)
+      zden = wz(j,i,k) - wz(j,i-1,k)
+      if ( abs(zden) < minden ) then
+        if ( abs(znum) < minnum ) then
+          r = 1.0_rkx
         else
-          is = -d_one
-          jh = min(j+1,jmax)
+          r = 0.0_rkx
         end if
-        jhm1 = max(jh-1,jmin)
-        zzden = p0(j,i,k)-p0(j-1,i,k)
-        zzden = sign(max(abs(zzden),minden),zzden)
-        r = (p0(jh,i,k)-p0(jhm1,i,k))/zzden
-        b = max(wlow, min(whigh, max(r, min(d_two*r,d_one))))
-        zphi = is + zamu*b - is*b
-        zpbw(j,i,k) = 0.5_rkx * u(j,i,k) * &
-               ((d_one+zphi)*p0(j-1,i,k) + (d_one-zphi)*p0(j,i,k))
-      end do
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        zcostx = dtrdx * mu(j,i)
-        zrfme = zcostx * d_two * fmz(j,i,k)/(fmz(j,i,k)+fmz(j+1,i,k))
-        zrfmw = zcostx * d_two * fmz(j,i,k)/(fmz(j,i,k)+fmz(j-1,i,k))
-        zdv = (u(j+1,i,k) * zrfme - u(j,i,k) * zrfmw) * pp(j,i,k)
-        pp(j,i,k) = p0(j,i,k) + &
-               zpbw(j,i,k)*zrfmw - zpbw(j+1,i,k)*zrfme + zdv
-      end do
-
-    else
-
-      ! Meridional advection
-
-      do concurrent ( j = jci1:jci2, i = ici1:ici2+1, k = 1:kz )
-        zamu = v(j,i,k) * rmv(j,i) * dtrdy
-        if ( zamu > d_zero ) then
-          is = d_one
-          ih = i-1
-        else
-          is = -d_one
-          ih = min(i+1,imax)
-        end if
-        ihm1 = max(ih-1,imin)
-        zzden = wz(j,i,k)-wz(j,i-1,k)
-        zzden = sign(max(abs(zzden),minden),zzden)
-        r = (wz(j,ih,k)-wz(j,ihm1,k))/zzden
-        b = max(wlow, min(whigh, max(r, min(d_two*r,d_one))))
-        zphi = is + zamu*b - is*b
-        zpby(j,i,k) = 0.5_rkx * v(j,i,k) * rmv(j,i) * &
-            ((d_one+zphi)*wz(j,i-1,k) + (d_one-zphi)*wz(j,i,k))
-      end do
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        zrfmn = dtrdy * d_two * fmz(j,i,k)/(fmz(j,i,k)+fmz(j,i+1,k))
-        zrfms = dtrdy * d_two * fmz(j,i,k)/(fmz(j,i,k)+fmz(j,i-1,k))
-        zdv = (v(j,i+1,k) * rmv(j,i+1) * zrfmn - &
-               v(j,i,k)   * rmv(j,i)   * zrfms) * pp(j,i,k)
-        p0(j,i,k) = wz(j,i,k) + &
-          mx2(j,i) * (zpby(j,i,k)*zrfms - zpby(j,i+1,k)*zrfmn + zdv)
-      end do
-
-      if ( ma%has_bdyleft ) then
-        do concurrent ( i = ici1:ici2, k = 1:kz )
-          p0(jce1,i,k) = pp(jce1,i,k)
-        end do
+      else
+        r = znum/zden
       end if
+      b = max(wlow, min(whigh, max(r, min(d_two*r,d_one))))
+      zphi = is + zamu*b - is*b
+      zpby(j,i,k) = 0.5_rkx * v(j,i,k) * &
+          ((d_one+zphi)*wz(j,i-1,k) + (d_one-zphi)*wz(j,i,k))
+    end do
+    do concurrent ( j = jce1:jce2, i = ici1:ici2, k = 1:kz )
+      zrfmn = dtrdy * fmz(j,i,k) * rfmzv(j,i+1,k) * rmxv(j,i+1)
+      zrfms = dtrdy * fmz(j,i,k) * rfmzv(j,i,k) * rmxv(j,i)
+      zdv = (v(j,i+1,k)*zrfmn - v(j,i,k)*zrfms) * pp(j,i,k)
+      p0(j,i,k) = wz(j,i,k) + &
+        mxt2(j,i) * (zpby(j,i,k)*zrfms - zpby(j,i+1,k)*zrfmn + zdv)
+    end do
 
-      if ( ma%has_bdyright ) then
-        do concurrent ( i = ici1:ici2, k = 1:kz )
-          p0(jce2,i,k) = pp(jce2,i,k)
-        end do
+    call exchange_lr(p0,2,jce1,jce2,ici1,ici2,1,kz)
+
+    ! Zonal advection
+    do concurrent ( j = jci1:jce2ga, i = ici1:ici2, k = 1:kz )
+      zamu = u(j,i,k) * mxu(j,i) * dtrdx
+      if ( zamu > d_zero ) then
+        is = d_one
+         jh = j-1
+      else
+        is = -d_one
+        jh = min(j+1,jmax)
       end if
-
-      call exchange_lr(p0,2,jce1,jce2,ici1,ici2,1,kz)
-
-      ! Zonal advection
-
-      do concurrent ( j = jci1:jci2+1, i = ici1:ici2, k = 1:kz )
-        zamu = u(j,i,k) * rmu(j,i) * dtrdx
-        if ( zamu > d_zero ) then
-          is = d_one
-          jh = j-1
+      jhm1 = max(jh-1,jmin)
+      znum = p0(jh,i,k) - p0(jhm1,i,k)
+      zden = p0(j,i,k) - p0(j-1,i,k)
+      if ( abs(zden) < minden ) then
+        if ( abs(znum) < minnum ) then
+          r = 1.0_rkx
         else
-          is = -d_one
-          jh = min(j+1,jmax)
+          r = 0.0_rkx
         end if
-        jhm1 = max(jh-1,jmin)
-        zzden = p0(j,i,k)-p0(j-1,i,k)
-        zzden = sign(max(abs(zzden),minden),zzden)
-        r = (p0(jh,i,k)-p0(jhm1,i,k))/zzden
-        b = max(wlow, min(whigh, max(r, min(d_two*r,d_one))))
-        zphi = is + zamu*b - is*b
-        zpbw(j,i,k) = 0.5_rkx * u(j,i,k) * rmu(j,i) * &
-               ((d_one+zphi)*p0(j-1,i,k) + (d_one-zphi)*p0(j,i,k))
-      end do
+      else
+        r = znum/zden
+      end if
+      b = max(wlow, min(whigh, max(r, min(d_two*r,d_one))))
+      zphi = is + zamu*b - is*b
+      zpbw(j,i,k) = 0.5_rkx * u(j,i,k) * &
+             ((d_one+zphi)*p0(j-1,i,k) + (d_one-zphi)*p0(j,i,k))
+    end do
+    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+      zrfmw = dtrdx * fmz(j,i,k) * rfmzu(j,i,k) * rmyu(j+1,i)
+      zrfme = dtrdx * fmz(j,i,k) * rfmzu(j+1,i,k) * rmyu(j,i)
+      zdv = (u(j+1,i,k)*zrfme - u(j,i,k)*zrfmw) * pp(j,i,k)
+      pp(j,i,k) = p0(j,i,k) + &
+          mxt2(j,i) * (zpbw(j,i,k)*zrfmw - zpbw(j+1,i,k)*zrfme + zdv)
+    end do
 
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        zrfme = dtrdx * d_two * fmz(j,i,k)/(fmz(j,i,k)+fmz(j+1,i,k))
-        zrfmw = dtrdx * d_two * fmz(j,i,k)/(fmz(j,i,k)+fmz(j-1,i,k))
-        zdv = (u(j+1,i,k) * rmu(j+1,i) * zrfme - &
-               u(j,i,k)   * rmu(j,i)   * zrfmw) * pp(j,i,k)
-        pp(j,i,k) = p0(j,i,k) + &
-            mx2(j,i) * (zpbw(j,i,k)*zrfmw - zpbw(j+1,i,k)*zrfme + zdv)
-      end do
-    end if
   end subroutine wafone
 
   subroutine reset_tendencies
+    !@acc use nvtx
     implicit none
     integer(ik4) :: i, j, k, n
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kzp1 )
+    !@acc call nvtxStartRange("reset_tendencies")
+    do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kzp1 )
       s(j,i,k) = d_zero
     end do
     do concurrent ( j = jci1ga:jci2ga, i = ici1ga:ici2ga, k = 1:kz )
       zdiv2(j,i,k) = d_zero
     end do
-    do concurrent ( j = jce1ga:jce2ga, i = ice1ga:ice2ga, k = 1:kzp1 )
-      deltaw(j,i,k) = d_zero
+    do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 2:kzp1 )
+      wwkw(j,i,k) = d_zero
     end do
     do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
       tten(j,i,k) = d_zero
@@ -1336,18 +1035,66 @@ module mod_moloch
       cldlwc(j,i,k) = d_zero
     end do
 
+    !@acc call nvtxEndRange
+  end subroutine reset_tendencies
+
+  subroutine dynamical_core(dta,dts)
+    !@acc use nvtx
+    implicit none
+    real(rkx), intent(in) :: dta, dts
+    integer(ik4) :: i, j, k, n, nadv
+    !@acc call nvtxStartRange("dynamical_core")
+
     if ( idiag > 0 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
         ten0(j,i,k) = t(j,i,k)
         qen0(j,i,k) = qv(j,i,k)
       end do
-      if ( ichem == 1 ) then
+    end if
+    if ( ichem == 1 ) then
+      if ( ichdiag > 0 ) then
         do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:ntr )
           chiten0(j,i,k,n) = trac(j,i,k,n)
         end do
       end if
     end if
-  end subroutine reset_tendencies
+    !
+    ! ############################################
+    !
+    do nadv = 1, mo_nadv
+
+      call sound(dts)
+
+      call advection(dta)
+
+    end do ! Advection loop
+
+    !
+    ! ############################################
+    !
+    ! Update "physical variables" to register change
+    !
+    do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
+      tvirt(j,i,k) = tetav(j,i,k)*pai(j,i,k)
+    end do
+
+    call tvirt_to_temp( )
+
+    if ( idiag > 0 ) then
+      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+        tdiag%adh(j,i,k) = (t(j,i,k) - ten0(j,i,k)) * rdt
+        qdiag%adh(j,i,k) = (qv(j,i,k) - qen0(j,i,k)) * rdt
+      end do
+    end if
+    if ( ichem == 1 ) then
+      if ( ichdiag > 0 ) then
+        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:ntr )
+          cadvhdiag(j,i,k,n) = (trac(j,i,k,n) - chiten0(j,i,k,n)) * rdt
+        end do
+      end if
+    end if
+    !@acc call nvtxEndRange
+  end subroutine dynamical_core
 
   subroutine physical_parametrizations
     !@acc use nvtx
@@ -1380,7 +1127,7 @@ module mod_moloch
         if ( idiag > 0 ) then
           do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
             ten0(j,i,k) = tten(j,i,k)
-            qen0(j,i,k) = qxten(j,i,k,iqv)
+            qen0(j,i,k) = qvten(j,i,k)
           end do
         end if
         if ( ichem == 1 .and. ichdiag > 0 ) then
@@ -1406,7 +1153,7 @@ module mod_moloch
         if ( idiag > 0 ) then
           do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
             tdiag%con(j,i,k) = tten(j,i,k) - ten0(j,i,k)
-            qdiag%con(j,i,k) = qxten(j,i,k,iqv) - qen0(j,i,k)
+            qdiag%con(j,i,k) = qvten(j,i,k) - qen0(j,i,k)
           end do
         end if
         if ( ichem == 1 .and. ichdiag > 0 ) then
@@ -1423,7 +1170,7 @@ module mod_moloch
           if ( idiag > 0 ) then
             do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
               tdiag%con(j,i,k) = tten(j,i,k) - ten0(j,i,k)
-              qdiag%con(j,i,k) = qxten(j,i,k,iqv) - qen0(j,i,k)
+              qdiag%con(j,i,k) = qvten(j,i,k) - qen0(j,i,k)
             end do
           end if
         end if
@@ -1439,7 +1186,7 @@ module mod_moloch
         if ( idiag > 0 ) then
           do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
             ten0(j,i,k) = tten(j,i,k)
-            qen0(j,i,k) = qxten(j,i,k,iqv)
+            qen0(j,i,k) = qvten(j,i,k)
           end do
         end if
         ! Cumulus clouds
@@ -1465,7 +1212,7 @@ module mod_moloch
         if ( idiag > 0 ) then
           do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
             tdiag%lsc(j,i,k) = tten(j,i,k) - ten0(j,i,k)
-            qdiag%lsc(j,i,k) = qxten(j,i,k,iqv) - qen0(j,i,k)
+            qdiag%lsc(j,i,k) = qvten(j,i,k) - qen0(j,i,k)
           end do
         end if
       end if
@@ -1525,7 +1272,11 @@ module mod_moloch
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
         tten(j,i,k) = tten(j,i,k) + heatrt(j,i,k)
       end do
-      if ( idiag > 0 ) tdiag%rad = heatrt
+      if ( idiag > 0 ) then
+        do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+          tdiag%rad(j,i,k) = heatrt(j,i,k)
+        end do
+      end if
     end if
     !
     !------------------------------------------------
@@ -1552,7 +1303,7 @@ module mod_moloch
         if ( idiag > 0 ) then
           do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
             ten0(j,i,k) = tten(j,i,k)
-            qen0(j,i,k) = qxten(j,i,k,iqv)
+            qen0(j,i,k) = qvten(j,i,k)
           end do
         end if
         if ( ichem == 1 .and. ichdiag > 0 ) then
@@ -1567,7 +1318,7 @@ module mod_moloch
         if ( idiag > 0 ) then
           do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
             tdiag%tbl(j,i,k) = tten(j,i,k) - ten0(j,i,k)
-            qdiag%tbl(j,i,k) = qxten(j,i,k,iqv) - qen0(j,i,k)
+            qdiag%tbl(j,i,k) = qvten(j,i,k) - qen0(j,i,k)
           end do
         end if
         if ( ichem == 1 .and. ichdiag > 0 ) then
@@ -1584,14 +1335,14 @@ module mod_moloch
         if ( idiag > 0 ) then
           do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
             ten0(j,i,k) = tten(j,i,k)
-            qen0(j,i,k) = qxten(j,i,k,iqv)
+            qen0(j,i,k) = qvten(j,i,k)
           end do
         end if
         call condtq
         if ( idiag > 0 ) then
           do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
             tdiag%lsc(j,i,k) = tdiag%lsc(j,i,k)+tten(j,i,k)-ten0(j,i,k)
-            qdiag%lsc(j,i,k) = qdiag%lsc(j,i,k)+qxten(j,i,k,iqv)-qen0(j,i,k)
+            qdiag%lsc(j,i,k) = qdiag%lsc(j,i,k)+qvten(j,i,k)-qen0(j,i,k)
           end do
         end if
       end if
@@ -1602,142 +1353,101 @@ module mod_moloch
     if ( ichem == 1 ) then
       call tractend2(rcmtimer%month,rcmtimer%day,declin)
     end if
-    !
-    ! Update status
-    !
+    !@acc call nvtxEndRange
+  end subroutine physical_parametrizations
+
+  subroutine status_update(dtinc)
+    !@acc use nvtx
+    implicit none
+    real(rkx), intent(in) :: dtinc
+    integer(ik4) :: i, j, k, n
+    !@acc call nvtxStartRange("status_update")
+
     do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      t(j,i,k) = t(j,i,k) + dtsec * tten(j,i,k)
+      t(j,i,k)  = t(j,i,k)  + dtinc * tten(j,i,k)
+      ux(j,i,k) = ux(j,i,k) + dtinc * uten(j,i,k)
+      vx(j,i,k) = vx(j,i,k) + dtinc * vten(j,i,k)
     end do
-    do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-      u(j,i,k) = u(j,i,k) + dtsec * uten(j,i,k)
-    end do
-    do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-      v(j,i,k) = v(j,i,k) + dtsec * vten(j,i,k)
-    end do
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      qx(j,i,k,iqv) = qx(j,i,k,iqv) + qxten(j,i,k,iqv)*dtsec
-      qx(j,i,k,iqv) = max(qx(j,i,k,iqv),minqq)
-    end do
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, &
-                    k = 1:kz, n = iqfrst:nqx)
-      qx(j,i,k,n) = qx(j,i,k,n) + dtsec * qxten(j,i,k,n)
-      if ( qx(j,i,k,n) < 0.0_rkx ) qx(j,i,k,n) = 0.0_rkx
+    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:nqx )
+      qx(j,i,k,n) = qx(j,i,k,n) + dtinc * qxten(j,i,k,n)
+      if ( qx(j,i,k,n) < qxcheckval(n) ) qx(j,i,k,n) = qxzeroval(n)
     end do
     if ( ibltyp == 2 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kzp1 )
-        tke(j,i,k) = max(tke(j,i,k) + dtsec * tketen(j,i,k),tkemin)
+        tke(j,i,k) = tke(j,i,k) + dtinc * tketen(j,i,k)
+        if ( tke(j,i,k) < tkemin ) tke(j,i,k) = tkemin
       end do
     end if
     if ( ichem == 1 ) then
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:ntr )
-        trac(j,i,k,n) = trac(j,i,k,n) + dtsec * chiten(j,i,k,n)
+        trac(j,i,k,n) = trac(j,i,k,n) + dtinc * chiten(j,i,k,n)
         if ( trac(j,i,k,n) < 0.0_rkx ) trac(j,i,k,n) = 0.0_rkx
       end do
     end if
-#ifdef DEBUG
+
+    call temp_to_tvirt( )
+
+#ifdef STDPAR_FIXED
+    do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
+#else
+    !$acc parallel loop collapse(3) gang vector
     do k = 1, kz
-      do i = ice1, ice2
-        do j = jce1, jce2
-          if ( (t(j,i,k) > 350.0_rkx) .or. t(j,i,k) < 170.0_rkx ) then
-            write(100+myid,*) 'On : ', myid
-            write(100+myid,*) 'After Phys At : ', i,j,k
-            write(100+myid,*) 'k pai u v w qv qc t tetav'
-            do n = 1, kz
-              write(100+myid,*) n, pai(j,i,n), u(j,i,n), v(j,i,n), &
-                        w(j,i,n), qv(j,i,n), qc(j,i,n), &
-                        t(j,i,n), tetav(j,i,n)
-            end do
-            flush(100+myid)
-            call fatal(__FILE__,__LINE__, 'error')
-          end if
-        end do
-      end do
+    do i = ice1, ice2
+    do j = jce1, jce2
+#endif
+      tetav(j,i,k) = tvirt(j,i,k)/pai(j,i,k)
+      rho(j,i,k) = p(j,i,k)/(rgas*t(j,i,k))
+      qsat(j,i,k) = pfwsat(t(j,i,k),p(j,i,k))
+#ifndef STDPAR_FIXED
+    end do
     end do
 #endif
-    !@acc call nvtxEndRange
-  end subroutine physical_parametrizations
+    end do
 
-  subroutine wstagtox(w,wx)
+    call uvxtouvstag(ux,vx,u,v)
+
+    !@acc call nvtxEndRange
+  end subroutine status_update
+
+  subroutine zstagtoh(fl,hl)
     implicit none
-    real(rkx), intent(in), dimension(:,:,:), pointer, contiguous :: w
-    real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: wx
+    real(rkx), intent(in), dimension(:,:,:), pointer, contiguous :: fl
+    real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: hl
     integer(ik4) :: i, j, k
 
     do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 2:kzm1 )
-      wx(j,i,k) = 0.5625_rkx * (w(j,i,k+1)+w(j,i,k)) - &
-                  0.0625_rkx * (w(j,i,k+2)+w(j,i,k-1))
+      hl(j,i,k) = 0.5625_rkx * (fl(j,i,k+1)+fl(j,i,k)) - &
+                  0.0625_rkx * (fl(j,i,k+2)+fl(j,i,k-1))
     end do
     do concurrent ( j = jce1:jce2, i = ice1:ice2 )
-      wx(j,i,1)  = 0.5_rkx * (w(j,i,2)+w(j,i,1))
-      wx(j,i,kz) = 0.5_rkx * (w(j,i,kzp1)+w(j,i,kz))
+      hl(j,i,1)  = 0.5_rkx * (fl(j,i,2)+fl(j,i,1))
+      hl(j,i,kz) = 0.5_rkx * (fl(j,i,kzp1)+fl(j,i,kz))
     end do
-  end subroutine wstagtox
+  end subroutine zstagtoh
 
-  subroutine xtowstag(wx,w)
+  subroutine htozstag(hl,fl)
     implicit none
-    real(rkx), intent(in), dimension(:,:,:), pointer, contiguous :: wx
-    real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: w
+    real(rkx), intent(in), dimension(:,:,:), pointer, contiguous :: hl
+    real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: fl
     integer(ik4) :: i, j, k
 
     do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 3:kzm1 )
-      w(j,i,k) = 0.5625_rkx * (wx(j,i,k)  +wx(j,i,k-1)) - &
-                 0.0625_rkx * (wx(j,i,k+1)+wx(j,i,k-2))
+      fl(j,i,k) = 0.5625_rkx * (hl(j,i,k)  +hl(j,i,k-1)) - &
+                  0.0625_rkx * (hl(j,i,k+1)+hl(j,i,k-2))
     end do
     do concurrent ( j = jce1:jce2, i = ice1:ice2 )
-      w(j,i,2) = 0.5_rkx * (wx(j,i,2)  +wx(j,i,1))
-      w(j,i,kz) = 0.5_rkx * (wx(j,i,kz)+wx(j,i,kzm1))
+      fl(j,i,2) = 0.5_rkx * (hl(j,i,2)  +hl(j,i,1))
+      fl(j,i,kz) = 0.5_rkx * (hl(j,i,kz)+hl(j,i,kzm1))
     end do
-  end subroutine xtowstag
+  end subroutine htozstag
 
-  subroutine xtoustag(ux,u)
-    implicit none
-    real(rkx), intent(in), dimension(:,:,:), pointer, contiguous :: ux
-    real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: u
-    integer(ik4) :: i, j, k
-
-    do concurrent ( j = jdii1:jdii2, i = ici1:ici2, k = 1:kz )
-      u(j,i,k) = 0.5625_rkx * (ux(j,i,k)  +ux(j-1,i,k)) - &
-                 0.0625_rkx * (ux(j+1,i,k)+ux(j-2,i,k))
-    end do
-    if ( ma%has_bdyright ) then
-      do concurrent ( i = ici1:ici2, k = 1:kz )
-        u(jdi2,i,k) = 0.5_rkx * (ux(jci2,i,k)+ux(jce2,i,k))
-      end do
-    end if
-    if ( ma%has_bdyleft ) then
-      do concurrent ( i = ici1:ici2, k = 1:kz )
-        u(jdi1,i,k) = 0.5_rkx * (ux(jci1,i,k)+ux(jce1,i,k))
-      end do
-    end if
-  end subroutine xtoustag
-
-  subroutine xtovstag(vx,v)
-    implicit none
-    real(rkx), intent(in), dimension(:,:,:), pointer, contiguous :: vx
-    real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: v
-    integer(ik4) :: i, j, k
-
-    do concurrent ( j = jci1:jci2, i = idii1:idii2, k = 1:kz )
-      v(j,i,k) = 0.5625_rkx * (vx(j,i,k)  +vx(j,i-1,k)) - &
-                 0.0625_rkx * (vx(j,i+1,k)+vx(j,i-2,k))
-    end do
-    if ( ma%has_bdytop ) then
-      do concurrent ( j = jci1:jci2, k = 1:kz )
-        v(j,idi2,k) = 0.5_rkx * (vx(j,ici2,k)+vx(j,ice2,k))
-      end do
-    end if
-    if ( ma%has_bdybottom ) then
-      do concurrent ( j = jci1:jci2, k = 1:kz )
-        v(j,idi1,k) = 0.5_rkx * (vx(j,ici1,k)+vx(j,ice1,k))
-      end do
-    end if
-  end subroutine xtovstag
-
-  subroutine xtouvstag(ux,vx,u,v)
+  subroutine uvxtouvstag(ux,vx,u,v)
+    !@acc use nvtx
     implicit none
     real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: ux, vx
     real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: u, v
     integer(ik4) :: i, j, k
+    !@acc call nvtxStartRange("uvxtouvstag")
 
     call exchange_lr(ux,2,jce1,jce2,ice1,ice2,1,kz)
     call exchange_bt(vx,2,jce1,jce2,ice1,ice2,1,kz)
@@ -1775,13 +1485,16 @@ module mod_moloch
         v(j,idi1,k) = 0.5_rkx * (vx(j,ici1,k)+vx(j,ice1,k))
       end do
     end if
-  end subroutine xtouvstag
+    !@acc call nvtxEndRange
+  end subroutine uvxtouvstag
 
-  subroutine uvstagtox(u,v,ux,vx)
+  subroutine uvstagtouvx(u,v,ux,vx)
+    !@acc use nvtx
     implicit none
     real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: u, v
     real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: ux, vx
     integer(ik4) :: i, j, k
+    !@acc call nvtxStartRange("uvstagtouvx")
 
     call exchange_lr(u,2,jde1,jde2,ice1,ice2,1,kz)
     call exchange_bt(v,2,jce1,jce2,ide1,ide2,1,kz)
@@ -1819,59 +1532,66 @@ module mod_moloch
         vx(j,ice2,k) = 0.5_rkx * (v(j,ide2,k)+v(j,idi2,k))
       end do
     end if
-  end subroutine uvstagtox
+    !@acc call nvtxEndRange
+  end subroutine uvstagtouvx
 
-  subroutine apply_bdy(dtb)
+  subroutine extrapolate_surface_pressure( )
     implicit none
-    real(rkx), intent(in) :: dtb
-    integer :: i, j, k, n
+    integer(ik4) :: i, j
+    real(rkx) :: tv, lrt
+    do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+      lrt = (tvirt(j,i,kzm1)-tvirt(j,i,kz))/(z(j,i,kzm1)-z(j,i,kz))
+      if ( lrt < -govcp ) then
+        lrt = -govcp
+      else if ( lrt > -0.005_rkx ) then
+        lrt = 0.65_rkx*lrt - 0.35_rkx*lrate
+      end if
+      tv = tvirt(j,i,kz) - lrt*d_half*z(j,i,kz)
+      ps(j,i) = p(j,i,kz) * exp(govr*z(j,i,kz)/tv)
+    end do
+  end subroutine extrapolate_surface_pressure
 
-    do concurrent ( j = jdi1:jdi2, i = ici1:ici2, k = 1:kz )
-      u(j,i,k) = u(j,i,k) + dtb * uten(j,i,k)
-    end do
-    do concurrent ( j = jci1:jci2, i = idi1:idi2, k = 1:kz )
-      v(j,i,k) = v(j,i,k) + dtb * vten(j,i,k)
-    end do
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      tetav(j,i,k) = tetav(j,i,k) + dtb * tten(j,i,k)
-      pai(j,i,k) = pai(j,i,k) + dtb * paiten(j,i,k)
-      qv(j,i,k) = qv(j,i,k) + dtb * qvten(j,i,k)
-    end do
-    if ( is_present_qc( ) ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        qc(j,i,k) = qc(j,i,k) + dtb * qcten(j,i,k)
-      end do
-    end if
-    if ( is_present_qi( ) ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        qi(j,i,k) = qi(j,i,k) + dtb * qiten(j,i,k)
-      end do
-    end if
-    if ( ichem == 1 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:ntr )
-        trac(j,i,k,n) = trac(j,i,k,n) + chiten(j,i,k,n)*dtb
-      end do
-    end if
-  end subroutine apply_bdy
-
-  subroutine reset_bdy
+  subroutine temp_to_tvirt( )
     implicit none
-    integer(ik4) :: i, j, k, n
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      uten(j,i,k) = 0.0_rkx
-      vten(j,i,k) = 0.0_rkx
-      tten(j,i,k) = 0.0_rkx
-      paiten(j,i,k) = 0.0_rkx
-    end do
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:nqx )
-      qxten(j,i,k,n) = 0.0_rkx
-    end do
-    if ( ichem == 1 ) then
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:ntr )
-        chiten(j,i,k,n) = 0.0_rkx
+    integer(ik4) :: i, j, k
+    if ( ipptls > 0 ) then
+      if ( ipptls > 1 ) then
+        do concurrent( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
+          tvirt(j,i,k) = t(j,i,k) * (d_one + ep1*qv(j,i,k) - &
+             qc(j,i,k) - qi(j,i,k) - qr(j,i,k) - qs(j,i,k))
+        end do
+      else
+        do concurrent( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
+          tvirt(j,i,k) = t(j,i,k) * (d_one + ep1*qv(j,i,k) - qc(j,i,k))
+        end do
+      end if
+    else
+      do concurrent( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
+        tvirt(j,i,k) = t(j,i,k) * (d_one + ep1*qv(j,i,k))
       end do
     end if
-  end subroutine reset_bdy
+  end subroutine temp_to_tvirt
+
+  subroutine tvirt_to_temp( )
+    implicit none
+    integer(ik4) :: i, j, k
+    if ( ipptls > 0 ) then
+      if ( ipptls > 1 ) then
+        do concurrent( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+          t(j,i,k) = tvirt(j,i,k) / (d_one + ep1*qv(j,i,k) - &
+             qc(j,i,k) - qi(j,i,k) - qr(j,i,k) - qs(j,i,k))
+        end do
+      else
+        do concurrent( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+          t(j,i,k) = tvirt(j,i,k) / (d_one + ep1*qv(j,i,k) - qc(j,i,k))
+        end do
+      end if
+    else
+      do concurrent( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+        t(j,i,k) = tvirt(j,i,k) / (d_one + ep1*qv(j,i,k))
+      end do
+    end if
+  end subroutine tvirt_to_temp
 
 end module mod_moloch
 

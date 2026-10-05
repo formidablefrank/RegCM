@@ -133,12 +133,10 @@ module mod_slice
         atms%th3d(j,i,k) = atms%tb3d(j,i,k) * &
                             (p00/atms%pb3d(j,i,k))**rovcp
       end do
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-        atms%qxb3d(j,i,k,iqv) = max(atms%qxb3d(j,i,k,iqv),minqq)
-      end do
-      do concurrent ( j = jci1:jci2, i = ici1:ici2, &
-                      k = 1:kz, n = iqfrst:nqx )
-        atms%qxb3d(j,i,k,n) = max(atms%qxb3d(j,i,k,n),d_zero)
+      do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:nqx )
+        if ( atms%qxb3d(j,i,k,n) < qxcheckval(n) ) then
+          atms%qxb3d(j,i,k,n) = qxzeroval(n)
+        end if
       end do
       if ( ichem == 1 ) then
         do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz, n = 1:ntr )
@@ -149,7 +147,7 @@ module mod_slice
       end if
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
         atms%rhb3d(j,i,k) = min(max(atms%qxb3d(j,i,k,iqv) / &
-                           atms%qsb3d(j,i,k),rhmin),rhmax)
+                           atms%qsb3d(j,i,k),0.0_rkx),1.0_rkx)
       end do
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
         atms%wpx3d(j,i,k) = -egrav*atms%rhob3d(j,i,k) * &
@@ -323,7 +321,7 @@ module mod_slice
       end do
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
         atms%rhb3d(j,i,k) = min(max(atms%qxb3d(j,i,k,iqv) / &
-                     atms%qsb3d(j,i,k),rhmin),rhmax)
+                     atms%qsb3d(j,i,k),0.0_rkx),1.0_rkx)
       end do
       !
       ! Find 700 mb theta
@@ -377,7 +375,8 @@ module mod_slice
       !$acc end kernels
       do concurrent ( j = jci1:jci2, i = ici1:ici2 )
         do k = kzm1, 2, -1
-          if ( atms%za(j,i,k) > 6000.0 ) exit
+          ! Saharan heat lows 5-6 km
+          if ( atms%za(j,i,k) >= 5500.0 ) exit
           kmxpbl(j,i) = k
         end do
       end do

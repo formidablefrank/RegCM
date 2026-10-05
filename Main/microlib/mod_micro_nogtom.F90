@@ -221,12 +221,10 @@ module mod_micro_nogtom
   real(rkx), parameter :: onecf  = 0.99_rkx
 
 #ifdef SINGLE_PRECISION_REAL
-  real(rkx), parameter :: verylowqx = 1.0e-10_rkx
   real(rkx), parameter :: activqx = 1.0e-7_rkx
   ! initial mass of ice particle
   real(rkx), parameter :: iceinit = 1.e-9_rkx
 #else
-  real(rkx), parameter :: verylowqx = 1.0e-20_rkx
   real(rkx), parameter :: activqx = 1.0e-12_rkx
   ! initial mass of ice particle
   real(rkx), parameter :: iceinit = 1.e-12_rkx
@@ -471,24 +469,13 @@ module mod_micro_nogtom
     ! Define pressure at full levels
     ! pf = Pressure on fuLL levels (Pa)
     ! Define a new array for detrainment
-#ifdef STDPAR_FIXED
     do concurrent ( k = 1:kz, j = jci1:jci2, i = ici1:ici2 )
-#else
-    !$acc parallel loop collapse(3)
-    do i = ici1,ici2
-    do j = jci1,jci2
-    do k = 1,kz
-#endif
       qliq(k,j,i) = max(min(d_one,((max(rtice,min(tzero, &
                         tx(k,j,i)))-rtice)*rtwat_rtice_r)**2),d_zero)
       ! Compute supersaturations
       eeliq(k,j,i) = ep2*esatliq(tx(k,j,i))
       eeice(k,j,i) = ep2*esatice(tx(k,j,i))
       koop(k,j,i) = min(rkoop1-rkoop2*tx(k,j,i),eeliq(k,j,i)/eeice(k,j,i))
-#ifndef STDPAR_FIXED
-    end do
-    end do
-#endif
     end do
 
     !-------------------------------------
@@ -639,27 +626,34 @@ module mod_micro_nogtom
     !
 #ifdef STDPAR_FIXED
     do concurrent ( j = jci1:jci2, i = ici1:ici2 ) &
-      local(fallsrce,fallsink,convsrce,qlhs,qsexp,qsimp,qx0,qxfg,qxn, &
+      local(fallsrce,fallsink,convsrce,vqx,qlhs,qsexp,qsimp,qx0,qxfg,qxn, &
       rsp1,rsp2,rsp3,isp1)
 #else
     !$acc parallel loop collapse(2) gang vector &
-    !$acc     private(fallsrce,fallsink,convsrce,qlhs,qsexp,qsimp, &
+    !$acc     private(fallsrce,fallsink,convsrce,vqx,qlhs,qsexp,qsimp, &
     !$acc             qx0,qxfg,qxn,rsp1,rsp2,rsp3,isp1)
     do i = ici1, ici2
     do j = jci1, jci2
 #endif
-
+      ! VQX is private to each horizontal column. Seed every private copy
+      ! explicitly because PRIVATE does not inherit the module initialization.
+      vqx(iqqv) = d_zero
+      vqx(iqql) = d_zero
+      vqx(iqqi) = vfqi
+      vqx(iqqr) = vfqr
+      vqx(iqqs) = vfqs
       pbot = pf(kzp1,j,i)
       covptot = d_zero
       covpclr = d_zero
 
       ! Loop over levels
-
+      !$acc loop seq
       do k = 1, kz
 
         supsat      = d_zero
         subsat      = d_zero
         ldefr       = d_zero
+        !$acc loop seq
         do n = 1, nqx
           fallsrce(n) = d_zero
           fallsink(n) = d_zero
@@ -696,7 +690,9 @@ module mod_micro_nogtom
         ! each of these is a parametrization for a microphysical process.
         !--------------------------------------------------------
         !
+        !$acc loop seq
         do n = 1, nqx
+          !$acc loop seq
           do m = 1, nqx
             qsexp(m,n)  = d_zero
             qsimp(m,n)  = d_zero
@@ -706,6 +702,7 @@ module mod_micro_nogtom
         !---------------------------------
         ! First guess microphysics
         !---------------------------------
+        !$acc loop seq
         do n = 1, nqx
           qx0(n)  = qx(n,k,j,i)
           qxfg(n) = qx0(n)
@@ -731,6 +728,7 @@ module mod_micro_nogtom
         end if
 
         qicetot = d_zero
+        !$acc loop seq
         do n = 1, nqx
           if ( iphase(n) == 2 ) then
             qicetot = qicetot + qxfg(n)
@@ -813,6 +811,7 @@ module mod_micro_nogtom
           !-------------------------------------------------------
           qpretot = d_zero
           if ( k > 1 ) then
+            !$acc loop seq
             do n = 1, nqx
               if ( lfall(n) ) then
                 ! Source from layer above
@@ -823,6 +822,7 @@ module mod_micro_nogtom
               endif
             end do
           else
+            !$acc loop seq
             do n = 1, nqx
               if ( lfall(n) ) then
                 qpretot = qpretot + qxfg(n)
@@ -834,13 +834,13 @@ module mod_micro_nogtom
           ! Evaporate very small amounts of liquid and ice
           !------------------------------------------------
 
-          if ( qx0(iqql) < verylowqx ) then
+          if ( qx0(iqql) < activqx ) then
             qsexp(iqqv,iqql) = qsexp(iqqv,iqql) + qx0(iqql)
             qsexp(iqql,iqqv) = qsexp(iqql,iqqv) - qx0(iqql)
             qxfg(iqql) = qxfg(iqql) - qx0(iqql)
             qxfg(iqqv) = qxfg(iqqv) + qx0(iqql)
           end if
-          if ( qx0(iqqi) < verylowqx ) then
+          if ( qx0(iqqi) < activqx ) then
             qsexp(iqqv,iqqi) = qsexp(iqqv,iqqi) + qx0(iqqi)
             qsexp(iqqi,iqqv) = qsexp(iqqi,iqqv) - qx0(iqqi)
             qxfg(iqqi) = qxfg(iqqi) - qx0(iqqi)
@@ -869,6 +869,7 @@ module mod_micro_nogtom
             precip = max(rainp*3600.0_rkx*tmpa,1.0_rkx)
             vqx(iqqr) = rain_fallspeed(dens,dens0,precip)
           end if
+          !$acc loop seq
           do n = 1, nqx
             if ( lfall(n) ) then
               sink = vqx(n) * dens * dtgdp
@@ -1492,6 +1493,7 @@ module mod_micro_nogtom
               chngmax = max(tdiff*cons1*rldcp,d_zero)
               if ( chngmax > d_zero ) then
                 ! Loop over frozen hydrometeors (iphase == 2 (ice, snow))
+                !$acc loop seq
                 do n = 1, nqx
                   if ( iphase(n) == 2 ) then
                     m = imelt(n) ! imelt(iqqi)=iqql, imelt(iqqs)=iqqr
@@ -1567,6 +1569,7 @@ module mod_micro_nogtom
           ! of precipitation occuring in a portion of the grid
           !------------------------------------------------------------
           qpretot = d_zero
+          !$acc loop seq
           do n = 1, nqx
             if ( lfall(n) ) then
               qpretot = qpretot + qxfg(n)
@@ -1698,11 +1701,14 @@ module mod_micro_nogtom
         !--------------------------------------------------------
 
         ! Set the LHS of equation
+        !$acc loop seq
         do n = 1, nqx
+          !$acc loop seq
           do jn = 1, nqx
             ! Diagonals: microphysical sink terms+transport
             if ( jn == n ) then
               qlhs(jn,n) = d_one + fallsink(n)
+              !$acc loop seq
               do jo = 1, nqx
                 qlhs(jn,n) = qlhs(jn,n) + qsimp(jo,jn)
               end do
@@ -1715,10 +1721,11 @@ module mod_micro_nogtom
         end do
 
         ! Set the RHS of equation
-
+        !$acc loop seq
         do n = 1, nqx
           ! Sum the explicit source and sink
           rexplicit = d_zero
+          !$acc loop seq
           do jn = 1, nqx
             ! Positive, since summed over 2nd index
             rexplicit = rexplicit + qsexp(n,jn)
@@ -1726,7 +1733,8 @@ module mod_micro_nogtom
           qxn(n) = qx0(n) + rexplicit
         end do
 
-        call solver(nqx,qlhs,qxn,rsp1,rsp2,rsp3,isp1)
+        rsp1(1:nqx) = qxn(1:nqx)
+        call nnls(nqx,qlhs,rsp1,qxn,rsp2,rsp3,isp1)
 
         !---------------------------------------------------------
         ! End solver for the microphysics: qxn is now the solution
@@ -1737,6 +1745,7 @@ module mod_micro_nogtom
         !  diagnostic precipitation fluxes
         !  It is this scaled flux that must be used for source to next layer
         !-------------------------------------------------------------------
+        !$acc loop seq
         do n = 1, nqx
           chng = qxn(n) - qx0(n)
           pfplsx(n,k+1,j,i) = fallsink(n)*qxn(n)*rdtgdp
@@ -1755,7 +1764,7 @@ module mod_micro_nogtom
         end do
       end do  ! kz : end of vertical loop
 #ifndef STDPAR_FIXED
-    end do
+      end do
 #endif
     end do      ! jx, iy : end of latitude-longitude loop
 
@@ -1777,6 +1786,7 @@ module mod_micro_nogtom
         mc2mo%tten(j,i,k) = ttendc(k,j,i)*mo2mc%psb(j,i)
       end do
     end if
+
     !
     !-------------------------------------
     ! Final enthalpy and total water diagnostics
@@ -2044,13 +2054,13 @@ module mod_micro_nogtom
     !$acc routine seq
     implicit none
     integer, intent(in) :: n
-    real(rkx), dimension(n,n), intent(inout) :: lhs
-    real(rkx), dimension(n), intent(inout) :: rhs
-    real(rkx), dimension(n), intent(inout) :: rsp1
-    real(rkx), dimension(n), intent(inout) :: rsp2
-    real(rkx), dimension(n), intent(inout) :: rsp3
-    integer(ik4), dimension(n), intent(out) :: isp1
-    rsp1(1:n) = rhs
+    real(rkx), dimension(mxqx,mxqx), intent(inout) :: lhs
+    real(rkx), dimension(mxqx), intent(inout) :: rhs
+    real(rkx), dimension(mxqx), intent(inout) :: rsp1
+    real(rkx), dimension(mxqx), intent(inout) :: rsp2
+    real(rkx), dimension(mxqx), intent(inout) :: rsp3
+    integer(ik4), dimension(mxqx), intent(out) :: isp1
+    rsp1(1:n) = rhs(1:n)
     call nnls(n, lhs, rsp1, rhs, rsp2, rsp3, isp1)
   end subroutine solver
   !
@@ -2094,16 +2104,15 @@ module mod_micro_nogtom
     !$acc routine seq
     implicit none
     integer(ik4), intent(in) :: n
-    real(rkx), intent(inout), dimension(n,n) :: a
-    real(rkx), intent(inout), dimension(n) :: b
-    real(rkx), intent(out), dimension(n) :: x, w, zz
-    integer(ik4), intent(out), dimension(n) :: indx
-
+    real(rkx), intent(inout), dimension(mxqx,mxqx) :: a
+    real(rkx), intent(inout), dimension(mxqx) :: b
+    real(rkx), intent(out), dimension(mxqx) :: x, w, zz
+    integer(ik4), intent(out), dimension(mxqx) :: indx
     integer(ik4) :: i, ii, ip, iter, itmax, iz, iz1, iz2, izmax,   &
-                    j, jj, jz, l, mda, npp1, nsetp
-    real(rkx), dimension(1) :: dummy
-    real(rkx), parameter :: factor = 0.01_rkx
+                    j, jj, jz, l, npp1, nsetp
     real(rkx) :: alpha, asave, cc, ss, t, temp, unorm, up, wmax, ztest
+    real(rkx) :: h_b, h_cl, h_clinv, h_sm
+    real(rkx), parameter :: factor = 0.01_rkx
 
     iter = 0
     itmax = 3*n
@@ -2127,7 +2136,10 @@ module mod_micro_nogtom
 
     do iz = iz1, iz2
       j = indx(iz)
-      w(j) = dot_product(a(npp1:n,j), b(npp1:n))
+      w(j) = d_zero
+      do i = npp1, n
+        w(j) = w(j) + a(i,j)*b(i)
+      end do
     end do
     !                               FIND LARGEST POSITIVE W(J).
 60  wmax = d_zero
@@ -2151,10 +2163,30 @@ module mod_micro_nogtom
     ! NEAR LINEAR DEPENDENCE.
 
     asave = a(npp1,j)
-    call h12(1, npp1, npp1+1, n, a(:,j), up, dummy, 1, 1, 0)
+    ! Specialized inline H1 construction.  The original H12 call used
+    ! dummy(1) with NCV=0, so no C vector is involved in this operation.
+    if ( npp1+1 <= n ) then
+      h_cl = abs(a(npp1,j))
+      do i = npp1+1, n
+        h_cl = max(abs(a(i,j)),h_cl)
+      end do
+      if ( h_cl > d_zero ) then
+        h_clinv = d_one/h_cl
+        h_sm = (a(npp1,j)*h_clinv)**2
+        do i = npp1+1, n
+          h_sm = h_sm + (a(i,j)*h_clinv)**2
+        end do
+        h_cl = h_cl*sqrt(h_sm)
+        if ( a(npp1,j) > d_zero ) h_cl = -h_cl
+        up = a(npp1,j) - h_cl
+        a(npp1,j) = h_cl
+      end if
+    end if
     unorm = d_zero
     if ( nsetp /= 0 ) then
-      unorm = sum( a(1:nsetp,j)**2 )
+      do i = 1, nsetp
+        unorm = unorm + a(i,j)*a(i,j)
+      end do
     end if
     unorm = sqrt(unorm)
     if ( unorm + abs(a(npp1,j))*factor - unorm > d_zero ) then
@@ -2163,7 +2195,27 @@ module mod_micro_nogtom
       ! AND SOLVE FOR ZTEST ( = PROPOSED NEW VALUE FOR X(J) ).
 
       zz(1:n) = b(1:n)
-      call h12(2, npp1, npp1+1, n, a(:,j), up, zz, 1, 1, 1)
+      ! Specialized inline H2 application to ZZ.
+      if ( npp1+1 <= n ) then
+        h_cl = abs(a(npp1,j))
+        if ( h_cl > d_zero ) then
+          h_b = up*a(npp1,j)
+          if ( h_b < d_zero ) then
+            h_b = d_one/h_b
+            h_sm = zz(npp1)*up
+            do i = npp1+1, n
+              h_sm = h_sm + zz(i)*a(i,j)
+            end do
+            if ( h_sm /= d_zero ) then
+              h_sm = h_sm*h_b
+              zz(npp1) = zz(npp1) + h_sm*up
+              do i = npp1+1, n
+                zz(i) = zz(i) + h_sm*a(i,j)
+              end do
+            end if
+          end if
+        end if
+      end if
       ztest = zz(npp1)/a(npp1,j)
       !                                 SEE IF ZTEST IS POSITIVE
       if ( ztest > d_zero ) goto 140
@@ -2190,11 +2242,30 @@ module mod_micro_nogtom
     nsetp = npp1
     npp1 = npp1+1
 
-    mda = size(a,1)
     if ( iz1 <= iz2 ) then
       do jz = iz1, iz2
         jj = indx(jz)
-        call h12(2, nsetp, npp1, n, a(:,j), up, a(:,jj), 1, mda, 1)
+        ! Specialized inline H2 application to column JJ of A.
+        if ( npp1 <= n ) then
+          h_cl = abs(a(nsetp,j))
+          if ( h_cl > d_zero ) then
+            h_b = up*a(nsetp,j)
+            if ( h_b < d_zero ) then
+              h_b = d_one/h_b
+              h_sm = a(nsetp,jj)*up
+              do i = npp1, n
+                h_sm = h_sm + a(i,jj)*a(i,j)
+              end do
+              if ( h_sm /= d_zero ) then
+                h_sm = h_sm*h_b
+                a(nsetp,jj) = a(nsetp,jj) + h_sm*up
+                do i = npp1, n
+                  a(i,jj) = a(i,jj) + h_sm*a(i,j)
+                end do
+              end if
+            end if
+          end if
+        end if
       end do
     end if
 
@@ -2205,7 +2276,7 @@ module mod_micro_nogtom
     w(j) = d_zero
     !                            SOLVE THE TRIANGULAR SYSTEM.
     !                            STORE THE SOLUTION TEMPORARILY IN ZZ().
-    call solve_triangular(zz, a, nsetp, indx)
+    call solve_triangular(n, zz, a, nsetp, indx)
 
     !                   ******  SECONDARY LOOP BEGINS HERE ******
     !                      ITERATION COUNTER.
@@ -2252,7 +2323,8 @@ module mod_micro_nogtom
       do j = jj, nsetp
         ii = indx(j)
         indx(j-1) = ii
-        call g1(a(j-1,ii), a(j,ii), cc, ss, a(j-1,ii))
+        call g1(a(j-1,ii), a(j,ii), cc, ss, temp)
+        a(j-1,ii) = temp
         a(j,ii) = d_zero
         do l = 1, n
           if ( l /= ii ) then
@@ -2289,7 +2361,7 @@ module mod_micro_nogtom
     ! COPY B( ) INTO ZZ( ).  THEN SOLVE AGAIN AND LOOP BACK.
 
     zz(1:n) = b(1:n)
-    calL solve_triangular(zz, a, nsetp, indx)
+    calL solve_triangular(n, zz, a, nsetp, indx)
     goto 210
     !             ******  END OF SECONDARY LOOP  ******
 
@@ -2314,17 +2386,22 @@ module mod_micro_nogtom
   ! THE FOLLOWING BLOCK OF CODE WAS USED AS AN INTERNAL SUBROUTINE
   ! TO SOLVE THE TRIANGULAR SYSTEM, PUTTING THE SOLUTION IN ZZ().
   !
-  pure subroutine solve_triangular(zz, a, nsetp, indx)
+  pure subroutine solve_triangular(n, zz, a, nsetp, indx)
     !$acc routine seq
     implicit none
-    real(rkx), dimension(:), intent(inout) :: zz
-    real(rkx), dimension(:,:), intent(in) :: a
-    integer(ik4), dimension(:), intent(in) :: indx
+    integer(ik4), intent(in) :: n
+    real(rkx), dimension(mxqx), intent(inout) :: zz
+    real(rkx), dimension(mxqx,mxqx), intent(in) :: a
+    integer(ik4), dimension(mxqx), intent(in) :: indx
     integer(ik4), intent(in) :: nsetp
-    integer(ik4) :: l, ip, jj
+    integer(ik4) :: i, l, ip, jj
     do l = 1, nsetp
       ip = nsetp+1-l
-      if ( l /= 1 ) zz(1:ip) = zz(1:ip) - a(1:ip,jj)*zz(ip+1)
+      if ( l /= 1 ) then
+        do i = 1, ip
+          zz(i) = zz(i) - a(i,jj)*zz(ip+1)
+        end do
+      end if
       jj = indx(ip)
       zz(ip) = zz(ip) / a(ip,jj)
     end do
@@ -2391,11 +2468,12 @@ module mod_micro_nogtom
   !     NCV    NUMBER OF VECTORS IN C() TO BE TRANSFORMED. IF NCV  <=  0
   !            NO OPERATIONS WILL BE DONE ON C().
   !     ------------------------------------------------------------------
-  pure subroutine h12(mode, lpivot, l1, m, u, up, c, ice, icv, ncv)
+  pure subroutine h12(mode, lpivot, l1, m, nu, nc, u, c, up, ice, icv, ncv)
     !$acc routine seq
     implicit none
-    integer(ik4), intent(in) :: mode, lpivot, l1, m, ice, icv, ncv
-    real(rkx), dimension(:), intent(inout) :: u, c
+    integer(ik4), intent(in) :: mode, lpivot, l1, m, nu, nc, ice, icv, ncv
+    real(rkx), dimension(nu), intent(inout) :: u
+    real(rkx), dimension(nc), intent(inout) :: c
     real(rkx), intent(inout) :: up
     integer(ik4) :: i, i2, i3, i4, incr, j
     real(rkx) :: b, cl, clinv, sm
@@ -2409,7 +2487,10 @@ module mod_micro_nogtom
       end do
       if ( cl <= 0 ) return
       clinv = d_one / cl
-      sm = (u(lpivot)*clinv) ** 2 + sum( (u(l1:m)*clinv)**2 )
+      sm = (u(lpivot)*clinv) ** 2
+      do i = l1, m
+        sm = sm + (u(i)*clinv) ** 2
+      end do
       cl = cl * sqrt(sm)
       if ( u(lpivot) > 0 ) then
         cl = -cl

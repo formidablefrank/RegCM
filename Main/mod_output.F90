@@ -44,23 +44,59 @@ module mod_output
   use mod_slabocean
   use mod_moloch
   use mod_capecin
+  use mod_timer
 
   implicit none
 
   private
 
-  public :: output
+  public :: output, init_output
 
   type(rcm_time_and_date), save, public :: lastout
-
-  logical :: rotinit = .false.
 
   interface uvrot
     module procedure uvrot2d
     module procedure uvrot3d
   end interface uvrot
 
+  real(rkx), pointer, contiguous, dimension(:,:,:) :: p1d, t1d, rh1d, td
+  real(rkx), pointer, contiguous, dimension(:,:,:) :: pi, q, th, thv, z
+  real(rkx), pointer, contiguous, dimension(:,:,:) :: bdymask
+  real(rkx), dimension(:,:,:), pointer, contiguous :: qv
+  real(rkx), dimension(:,:), pointer, contiguous :: temp500
+  type(regcm_projection), save :: pj
+
   contains
+
+  subroutine init_output
+    implicit none
+    if ( idynamic == 3 ) then
+      call assignpnt(mo_atm%qx,qv,iqv)
+    else
+      call assignpnt(atm1%qx,qv,iqv)
+    end if
+    if ( associated(srf_li_out) ) then
+      call getmem(temp500,jci1,jci2,ici1,ici2,'output:temp500')
+    end if
+    if ( idynamic == 3 .and. associated(atm_w_out) ) then
+      call getmem(bdymask,jci1,jci2,ici1,ici2,1,kz,'output:bdymask')
+      call setup_bdymask(jci1,jci2,ici1,ici2,bdymask,ba_cr)
+    end if
+    if ( associated(srf_cape_out) .and. associated(srf_cin_out) ) then
+      call getmem(p1d,jci1,jci2,ici1,ici2,1,kz,'output:p1d')
+      call getmem(t1d,jci1,jci2,ici1,ici2,1,kz,'output:t1d')
+      call getmem(rh1d,jci1,jci2,ici1,ici2,1,kz,'output:rh1d')
+      call getmem(td,jci1,jci2,ici1,ici2,1,kz,'output:td')
+      call getmem(pi,jci1,jci2,ici1,ici2,1,kz,'output:pi')
+      call getmem(q,jci1,jci2,ici1,ici2,1,kz,'output:q')
+      call getmem(th,jci1,jci2,ici1,ici2,1,kz,'output:th')
+      call getmem(thv,jci1,jci2,ici1,ici2,1,kz,'output:thv')
+      call getmem(z,jci1,jci2,ici1,ici2,1,kz,'output:z')
+    end if
+    if ( uvrotate ) then
+      call alpharot_compute(pj)
+    end if
+  end subroutine init_output
 
   subroutine output
     !@acc use nvtx
@@ -71,27 +107,15 @@ module mod_output
     logical :: lstartup
     logical :: lasync_batch
     integer(ik4) :: i, j, k, n, kk, itr
-    real(rkx), dimension(kz) :: p1d, t1d, rh1d, td, pi, q, th, thv, z
     real(rkx) :: cell, srffac, radfac, lakfac, subfac, optfac, stsfac
     real(rkx) :: tsurf, t500
-    real(rkx), dimension(:,:,:), pointer, contiguous :: qv
-    real(rkx), dimension(:,:), pointer, contiguous :: temp500
-    type(regcm_projection), save :: pj
+    logical, save :: diag_hf_started = .false.
 #ifdef DEBUG
     character(len=dbgslen) :: subroutine_name = 'output'
     integer(ik4), save :: idindx = 0
     call time_begin(subroutine_name,idindx)
 #endif
     !@acc call nvtxStartRange("output")
-
-    qv => null( )
-    temp500 => null( )
-    if ( uvrotate ) then
-      if ( .not. rotinit ) then
-        call alpharot_compute(pj)
-        rotinit = .true.
-      end if
-    end if
 
     lstartup = .false.
     if ( rcmtimer%start( ) .or. doing_restart ) then
@@ -158,6 +182,21 @@ module mod_output
     ldoslab = .false.
     ldosts = .false.
     ldoshf = .false.
+
+    ! Undocumented debug - keep it undocumented.
+    if ( idiag > 0 ) then
+      if ( diaghfs > 0 .and. diaghf > 0.0_rkx ) then
+        if ( .not. diag_hf_started ) then
+          if ( rcmtimer%idate >= diaghfs ) then
+            if ( myid == italk ) then
+              write(stderr, *) 'HIGH FREQUENCY DEBUG OUTPUT ACTIVATED!'
+            end if
+            alarm_out_atm => rcm_alarm(rcmtimer,diaghf)
+            diag_hf_started = .true.
+          end if
+        end if
+      end if
+    end if
 
     if ( rcmtimer%integrating( ) ) then
       if ( associated(alarm_out_nwf) ) then
@@ -260,9 +299,6 @@ module mod_output
         end if
         if ( associated(atm_u_out) .and. associated(atm_v_out) ) then
           if ( idynamic == 3 ) then
-            on_device = .true.
-            call uvstagtox(mo_atm%u,mo_atm%v,mo_atm%ux,mo_atm%vx)
-            on_device = .false.
             do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
               atm_u_out(j,i,k) = mo_atm%ux(j,i,k)
               atm_v_out(j,i,k) = mo_atm%vx(j,i,k)
@@ -289,6 +325,9 @@ module mod_output
         if ( associated(atm_w_out) ) then
           if ( idynamic == 3 ) then
             call wstagtox(mo_atm%w,atm_w_out)
+            do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+              atm_w_out(j,i,k) = atm_w_out(j,i,k) * bdymask(j,i,k)
+            end do
           else
             do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
               atm_w_out(j,i,k) = d_half * (atm1%w(j,i,k+1) + &
@@ -318,7 +357,7 @@ module mod_output
           end if
           ! Specific humidity in the output, not mixing ratio
           !$acc kernels
-          atm_qv_out = atm_qv_out/(d_one+atm_qv_out)
+          atm_qv_out(:,:,:) = atm_qv_out(:,:,:)/(d_one+atm_qv_out(:,:,:))
           !$acc end kernels
         end if
         if ( associated(atm_qc_out) ) then
@@ -462,7 +501,9 @@ module mod_output
           end if
         else if ( idynamic == 2 ) then
           if ( associated(atm_ph_out) ) then
+            !$acc kernels
             atm_ph_out(:,:,1) = ptop*d_1000
+            !$acc end kernels
             do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 2:kz )
               atm_ph_out(j,i,k) = atm0%pf(j,i,k) + &
                        d_half*(atm1%pp(j,i,k-1)+atm1%pp(j,i,k))/sfs%psa(j,i)
@@ -677,19 +718,17 @@ module mod_output
                 atm_tten_adh_out(j,i,k) = tdiag%adh(j,i,k)/ps_out(j,i)
               end do
             end if
-            tdiag%adh = d_zero
+            !$acc kernels
+            tdiag%adh(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_tten_adv_out) ) then
-            if ( idynamic == 3 ) then
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_tten_adv_out(j,i,k) = tdiag%adv(j,i,k)
-              end do
-            else
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_tten_adv_out(j,i,k) = tdiag%adv(j,i,k)/ps_out(j,i)
-              end do
-            end if
-            tdiag%adv = d_zero
+            do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+              atm_tten_adv_out(j,i,k) = tdiag%adv(j,i,k)/ps_out(j,i)
+            end do
+            !$acc kernels
+            tdiag%adv(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_tten_tbl_out) ) then
             if ( idynamic == 3 ) then
@@ -701,19 +740,17 @@ module mod_output
                 atm_tten_tbl_out(j,i,k) = tdiag%tbl(j,i,k)/ps_out(j,i)
               end do
             end if
-            tdiag%tbl = d_zero
+            !$acc kernels
+            tdiag%tbl(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_tten_dif_out) ) then
-            if ( idynamic == 3 ) then
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_tten_dif_out(j,i,k) = tdiag%dif(j,i,k)
-              end do
-            else
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_tten_dif_out(j,i,k) = tdiag%dif(j,i,k)/ps_out(j,i)
-              end do
-            end if
-            tdiag%dif = d_zero
+            do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+              atm_tten_dif_out(j,i,k) = tdiag%dif(j,i,k)/ps_out(j,i)
+            end do
+            !$acc kernels
+            tdiag%dif(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_tten_bdy_out) ) then
             if ( idynamic == 3 ) then
@@ -725,7 +762,9 @@ module mod_output
                 atm_tten_bdy_out(j,i,k) = tdiag%bdy(j,i,k)/ps_out(j,i)
               end do
             end if
-            tdiag%bdy = d_zero
+            !$acc kernels
+            tdiag%bdy(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_tten_con_out) ) then
             if ( idynamic == 3 ) then
@@ -737,19 +776,17 @@ module mod_output
                 atm_tten_con_out(j,i,k) = tdiag%con(j,i,k)/ps_out(j,i)
               end do
             end if
-            tdiag%con = d_zero
+            !$acc kernels
+            tdiag%con(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_tten_adi_out) ) then
-            if ( idynamic == 3 ) then
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_tten_adi_out(j,i,k) = tdiag%adi(j,i,k)
-              end do
-            else
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_tten_adi_out(j,i,k) = tdiag%adi(j,i,k)/ps_out(j,i)
-              end do
-            end if
-            tdiag%adi = d_zero
+            do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+              atm_tten_adi_out(j,i,k) = tdiag%adi(j,i,k)/ps_out(j,i)
+            end do
+            !$acc kernels
+            tdiag%adi(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_tten_rad_out) ) then
             if ( idynamic == 3 ) then
@@ -761,7 +798,9 @@ module mod_output
                 atm_tten_rad_out(j,i,k) = tdiag%rad(j,i,k)/ps_out(j,i)
               end do
             end if
-            tdiag%rad = d_zero
+            !$acc kernels
+            tdiag%rad(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_tten_lsc_out) ) then
             if ( idynamic == 3 ) then
@@ -773,7 +812,9 @@ module mod_output
                 atm_tten_lsc_out(j,i,k) = tdiag%lsc(j,i,k)/ps_out(j,i)
               end do
             end if
-            tdiag%lsc = d_zero
+            !$acc kernels
+            tdiag%lsc(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_qten_adh_out) ) then
             if ( idynamic == 3 ) then
@@ -785,19 +826,17 @@ module mod_output
                 atm_qten_adh_out(j,i,k) = qdiag%adh(j,i,k)/ps_out(j,i)
               end do
             end if
-            qdiag%adh = d_zero
+            !$acc kernels
+            qdiag%adh(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_qten_adv_out) ) then
-            if ( idynamic == 3 ) then
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_qten_adv_out(j,i,k) = qdiag%adv(j,i,k)
-              end do
-            else
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_qten_adv_out(j,i,k) = qdiag%adv(j,i,k)/ps_out(j,i)
-              end do
-            end if
-            qdiag%adv = d_zero
+            do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+              atm_qten_adv_out(j,i,k) = qdiag%adv(j,i,k)/ps_out(j,i)
+            end do
+            !$acc kernels
+            qdiag%adv(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_qten_tbl_out) ) then
             if ( idynamic == 3 ) then
@@ -809,19 +848,17 @@ module mod_output
                 atm_qten_tbl_out(j,i,k) = qdiag%tbl(j,i,k)/ps_out(j,i)
               end do
             end if
-            qdiag%tbl = d_zero
+            !$acc kernels
+            qdiag%tbl(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_qten_dif_out) ) then
-            if ( idynamic == 3 ) then
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_qten_dif_out(j,i,k) = qdiag%dif(j,i,k)
-              end do
-            else
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_qten_dif_out(j,i,k) = qdiag%dif(j,i,k)/ps_out(j,i)
-              end do
-            end if
-            qdiag%dif = d_zero
+            do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+              atm_qten_dif_out(j,i,k) = qdiag%dif(j,i,k)/ps_out(j,i)
+            end do
+            !$acc kernels
+            qdiag%dif(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_qten_bdy_out) ) then
             if ( idynamic == 3 ) then
@@ -833,7 +870,9 @@ module mod_output
                 atm_qten_bdy_out(j,i,k) = qdiag%bdy(j,i,k)/ps_out(j,i)
               end do
             end if
-            qdiag%bdy = d_zero
+            !$acc kernels
+            qdiag%bdy(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_qten_con_out) ) then
             if ( idynamic == 3 ) then
@@ -845,31 +884,17 @@ module mod_output
                 atm_qten_con_out(j,i,k) = qdiag%con(j,i,k)/ps_out(j,i)
               end do
             end if
-            qdiag%con = d_zero
+            !$acc kernels
+            qdiag%con(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_qten_adi_out) ) then
-            if ( idynamic == 3 ) then
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_qten_adi_out(j,i,k) = qdiag%adi(j,i,k)
-              end do
-            else
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_qten_adi_out(j,i,k) = qdiag%adi(j,i,k)/ps_out(j,i)
-              end do
-            end if
-            qdiag%adi = d_zero
-          end if
-          if ( associated(atm_qten_rad_out) ) then
-            if ( idynamic == 3 ) then
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_qten_rad_out(j,i,k) = qdiag%rad(j,i,k)
-              end do
-            else
-              do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-                atm_qten_rad_out(j,i,k) = qdiag%rad(j,i,k)/ps_out(j,i)
-              end do
-            end if
-            qdiag%rad = d_zero
+            do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+              atm_qten_adi_out(j,i,k) = qdiag%adi(j,i,k)/ps_out(j,i)
+            end do
+            !$acc kernels
+            qdiag%adi(:,:,:) = d_zero
+            !$acc end kernels
           end if
           if ( associated(atm_qten_lsc_out) ) then
             if ( idynamic == 3 ) then
@@ -881,7 +906,9 @@ module mod_output
                 atm_qten_lsc_out(j,i,k) = qdiag%lsc(j,i,k)/ps_out(j,i)
               end do
             end if
-            qdiag%lsc = d_zero
+            !$acc kernels
+            qdiag%lsc(:,:,:) = d_zero
+            !$acc end kernels
           end if
         end if
 
@@ -900,13 +927,15 @@ module mod_output
         if ( myid == italk ) &
           write(stdout,*) 'ATM variables written at ', rcmtimer%str( )
 
-        sfs%rainc  = d_zero
-        sfs%rainnc = d_zero
+        !$acc kernels
+        sfs%rainc(:,:)  = d_zero
+        sfs%rainnc(:,:) = d_zero
+        !$acc end kernels
       end if
     end if
 
     if ( srf_stream > 0 ) then
-      if ( ldosrf ) then
+      if ( ldosrf .and. rnsrf_for_srffrq > 0.0_rkx ) then
         srffac = d_one / rnsrf_for_srffrq
         if ( idynamic == 1 ) then
           do concurrent ( j = jci1:jci2, i = ici1:ici2 )
@@ -924,130 +953,174 @@ module mod_output
         end if
         ! Averaged values
         if ( associated(srf_tpr_out) ) then
-          srf_tpr_out = srf_tpr_out*srffac
-          where ( srf_tpr_out < 1.0e-8_rkx )
-            srf_tpr_out = 0.0_rkx
-          end where
+          !$acc kernels
+          srf_tpr_out(:,:) = max(srf_tpr_out(:,:)*srffac,0.0_rkx)
+          !$acc end kernels
         end if
         if ( associated(srf_prcv_out) ) then
-          srf_prcv_out = srf_prcv_out*srffac
-          where ( srf_prcv_out < 1.0e-8_rkx )
-            srf_prcv_out = 0.0_rkx
-          end where
+          !$acc kernels
+          srf_prcv_out(:,:) = max(srf_prcv_out(:,:)*srffac,0.0_rkx)
+          !$acc end kernels
         end if
         if ( associated(srf_snow_out) ) then
-          srf_snow_out = srf_snow_out*srffac
-          where ( srf_snow_out < 1.0e-8_rkx )
-            srf_snow_out = 0.0_rkx
-          end where
+          !$acc kernels
+          srf_snow_out(:,:) = max(srf_snow_out(:,:)*srffac,0.0_rkx)
+          !$acc end kernels
         end if
         if ( associated(srf_hail_out) ) then
-          srf_hail_out = srf_hail_out*srffac
-          where ( srf_hail_out < 1.0e-8_rkx )
-            srf_hail_out = 0.0_rkx
-          end where
+          !$acc kernels
+          srf_hail_out(:,:) = max(srf_hail_out(:,:)*srffac,0.0_rkx)
+          !$acc end kernels
         end if
-        if ( associated(srf_zpbl_out) ) &
-          srf_zpbl_out = srf_zpbl_out*srffac
+        if ( associated(srf_zpbl_out) ) then
+          !$acc kernels
+          srf_zpbl_out(:,:) = srf_zpbl_out(:,:)*srffac
+          !$acc end kernels
+        end if
         if ( associated(srf_dew_out) .and. associated(srf_evp_out) ) then
-          srf_dew_out = -(srf_evp_out*srffac)
-          srf_dew_out = max(srf_dew_out, d_zero)
+          !$acc kernels
+          srf_dew_out(:,:) = max(-(srf_evp_out(:,:)*srffac),0.0_rkx)
+          !$acc end kernels
         end if
         if ( associated(srf_evp_out) ) then
-          srf_evp_out = srf_evp_out*srffac
-          srf_evp_out = max(srf_evp_out, d_zero)
+          !$acc kernels
+          srf_evp_out(:,:) = max(srf_evp_out(:,:)*srffac,0.0_rkx)
+          !$acc end kernels
         end if
         if ( associated(srf_scv_out) ) then
-          where ( mddom%ldmsk > 0 )
-            srf_scv_out = srf_scv_out*srffac
-          elsewhere
-            srf_scv_out = dmissval
-          end where
+          do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+            if ( mddom%ldmsk(j,i) > 0 ) then
+              srf_scv_out(j,i) = srf_scv_out(j,i)*srffac
+            else
+              srf_scv_out(j,i) = dmissval
+            end if
+          end do
         end if
         if ( associated(srf_srunoff_out) ) then
-          where ( srf_srunoff_out < dlowval )
-            srf_srunoff_out = d_zero
-          end where
-          where ( mddom%ldmsk == 1 )
-            srf_srunoff_out = srf_srunoff_out*srffac
-          elsewhere
-            srf_srunoff_out = dmissval
-          end where
+          do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+            if ( mddom%ldmsk(j,i) == 1 ) then
+              srf_srunoff_out(j,i) = srf_srunoff_out(j,i)*srffac
+            else
+              srf_srunoff_out(j,i) = dmissval
+            end if
+          end do
         end if
         if ( associated(srf_trunoff_out) ) then
-          where ( mddom%ldmsk == 1 )
-            where ( srf_trunoff_out < dlowval )
-              srf_trunoff_out = d_zero
-            end where
-            srf_trunoff_out = srf_trunoff_out*srffac
-          elsewhere
-            srf_trunoff_out = dmissval
-          end where
+          do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+            if ( mddom%ldmsk(j,i) == 1 ) then
+              srf_trunoff_out(j,i) = srf_trunoff_out(j,i)*srffac
+            else
+              srf_trunoff_out(j,i) = dmissval
+            end if
+          end do
         end if
-        if ( associated(srf_sena_out) ) &
-          srf_sena_out = srf_sena_out*srffac
-        if ( associated(srf_lena_out) ) &
-          srf_lena_out = srf_lena_out*srffac
-        if ( associated(srf_flw_out) ) &
-          srf_flw_out = srf_flw_out*srffac
-        if ( associated(srf_fsw_out) ) &
-          srf_fsw_out = srf_fsw_out*srffac
-        if ( associated(srf_fld_out) ) &
-          srf_fld_out = srf_fld_out*srffac
-        if ( associated(srf_sina_out) ) &
-          srf_sina_out = srf_sina_out*srffac
-        if ( associated(srf_uflw_out) ) &
-          srf_uflw_out = srf_fld_out + srf_flw_out
-        if ( associated(srf_ufsw_out) ) &
-          srf_ufsw_out = srf_sina_out - srf_fsw_out
+        if ( associated(srf_sena_out) ) then
+          !$acc kernels
+          srf_sena_out(:,:) = srf_sena_out(:,:)*srffac
+          !$acc end kernels
+        end if
+        if ( associated(srf_lena_out) ) then
+          !$acc kernels
+          srf_lena_out(:,:) = srf_lena_out(:,:)*srffac
+          !$acc end kernels
+        end if
+        if ( associated(srf_flw_out) ) then
+          !$acc kernels
+          srf_flw_out(:,:) = srf_flw_out(:,:)*srffac
+          !$acc end kernels
+        end if
+        if ( associated(srf_fsw_out) ) then
+          !$acc kernels
+          srf_fsw_out(:,:) = srf_fsw_out(:,:)*srffac
+          !$acc end kernels
+        end if
+        if ( associated(srf_fld_out) ) then
+          !$acc kernels
+          srf_fld_out(:,:) = srf_fld_out(:,:)*srffac
+          !$acc end kernels
+        end if
+        if ( associated(srf_sina_out) ) then
+          !$acc kernels
+          srf_sina_out(:,:) = srf_sina_out(:,:)*srffac
+          !$acc end kernels
+        end if
+        if ( associated(srf_uflw_out) ) then
+          if ( associated(srf_fld_out) .and. associated(srf_flw_out) ) then
+            !$acc kernels
+            srf_uflw_out(:,:) = srf_fld_out(:,:) + srf_flw_out(:,:)
+            !$acc end kernels
+          else
+            !$acc kernels
+            srf_uflw_out(:,:) = dmissval
+            !$acc end kernels
+          end if
+        end if
+        if ( associated(srf_ufsw_out) ) then
+          if ( associated(srf_sina_out) .and. associated(srf_fsw_out) ) then
+            !$acc kernels
+            srf_ufsw_out(:,:) = srf_sina_out(:,:) - srf_fsw_out(:,:)
+            !$acc end kernels
+          else
+            !$acc kernels
+            srf_ufsw_out(:,:) = dmissval
+            !$acc end kernels
+          end if
+        end if
+        if ( associated(srf_snowmelt_out) ) then
+          !$acc kernels
+          srf_snowmelt_out(:,:) = srf_snowmelt_out(:,:)*srffac/alarm_out_srf%dt
+          !$acc end kernels
+        end if
+        if ( associated(srf_totcf_out) ) then
+          !$acc kernels
+          srf_totcf_out(:,:) = srf_totcf_out(:,:) * srffac * d_100
+          !$acc end kernels
+        end if
+        if ( associated(srf_evpot_out) ) then
+          !$acc kernels
+          srf_evpot_out(:,:) = srf_evpot_out(:,:) * srffac
+          !$acc end kernels
+        end if
         if ( associated(srf_taux_out) .and. associated(srf_tauy_out) ) then
-          srf_taux_out = srf_taux_out*srffac
-          srf_tauy_out = srf_tauy_out*srffac
+          !$acc kernels
+          srf_taux_out(:,:) = srf_taux_out(:,:)*srffac
+          srf_tauy_out(:,:) = srf_tauy_out(:,:)*srffac
+          !$acc end kernels
           if ( uvrotate ) then
             call uvrot(pj,srf_taux_out,srf_tauy_out)
           end if
         end if
-        if ( associated(srf_snowmelt_out) ) &
-          srf_snowmelt_out = srf_snowmelt_out*srffac / alarm_out_srf%dt
         if ( associated(srf_u10m_out) .and. associated(srf_v10m_out) ) then
           if ( associated(srf_wspd_out) ) then
-            srf_wspd_out = sqrt(srf_u10m_out(:,:,1)*srf_u10m_out(:,:,1) + &
-                                srf_v10m_out(:,:,1)*srf_v10m_out(:,:,1))
+            !$acc kernels
+            srf_wspd_out(:,:) = sqrt(srf_u10m_out(:,:,1)*srf_u10m_out(:,:,1) + &
+                                     srf_v10m_out(:,:,1)*srf_v10m_out(:,:,1))
+            !$acc end kernels
           end if
           if ( uvrotate ) then
             call uvrot(pj,srf_u10m_out,srf_v10m_out)
           end if
         end if
 
-        if ( associated(srf_totcf_out) ) then
-          srf_totcf_out = srf_totcf_out * srffac * d_100
-        end if
-        if ( associated(srf_evpot_out) ) then
-          srf_evpot_out = srf_evpot_out * srffac
-        end if
-
         call windcompute(pj,srf_ua50_out,srf_va50_out,50.0_rkx)
         call windcompute(pj,srf_ua100_out,srf_va100_out,100.0_rkx)
         call windcompute(pj,srf_ua150_out,srf_va150_out,150.0_rkx)
         if ( idynamic == 3 ) then
-          call assignpnt(mo_atm%qx,qv,iqv)
           call vinterz(mo_atm%t,srf_ta50_out,50.0_rkx)
           call vinterz(qv,srf_hus50_out,50.0_rkx)
         else
-          call assignpnt(atm1%qx,qv,iqv)
           call vinterz(atm1%t,srf_ta50_out,50.0_rkx)
           call vinterz(qv,srf_hus50_out,50.0_rkx)
         end if
         if ( associated(srf_hus50_out) ) then
-          srf_hus50_out = srf_hus50_out/(1.0_rkx+srf_hus50_out)
+          !$acc kernels
+          srf_hus50_out(:,:,:) = srf_hus50_out(:,:,:) / &
+                  (1.0_rkx+srf_hus50_out(:,:,:))
+          !$acc end kernels
         end if
 
         if ( associated(srf_li_out) ) then
           if ( idynamic == 3 ) then
-            call assignpnt(mo_atm%qx,qv,iqv)
-            if ( .not. associated(temp500) ) then
-              call getmem(temp500,jci1,jci2,ici1,ici2,'output:temp500')
-            end if
             call vertint(mo_atm%tvirt,mo_atm%p,sfs%psa,temp500,50000.0_rkx)
             call otlift(srf_li_out,mo_atm%t,qv,mo_atm%p,temp500, &
                         jci1,jci2,ici1,ici2,kz)
@@ -1068,43 +1141,33 @@ module mod_output
         end if
         if ( associated(srf_cape_out) .and. associated(srf_cin_out) ) then
           if ( idynamic == 3 ) then
-            !$acc parallel loop collapse(2) gang vector private(p1d,t1d,rh1d,td,pi,q,th,thv,z)
-            do i = ici1, ici2
-              do j = jci1, jci2
-                !$acc loop seq
-                do k = 1, kz
-                  kk = kzp1 - k
-                  p1d(kk) = mo_atm%p(j,i,k)
-                  t1d(kk) = mo_atm%t(j,i,k)
-                  rh1d(kk) = min(d_one,max(d_zero,(mo_atm%qx(j,i,k,iqv) / &
-                      pfwsat(mo_atm%t(j,i,k),mo_atm%p(j,i,k)))))
-                end do
-                call getcape_new(kz,p1d,t1d,rh1d, &
-                  srf_cape_out(j,i),srf_cin_out(j,i),td,pi,q,th,thv,z)
-              end do
+            do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+              kk = kzp1 - k
+              p1d(j,i,k) = mo_atm%p(j,i,kk)
+              t1d(j,i,k) = mo_atm%t(j,i,kk)
+              rh1d(j,i,k) = min(d_one,max(d_zero,(mo_atm%qx(j,i,kk,iqv) / &
+                      pfwsat(mo_atm%t(j,i,kk),mo_atm%p(j,i,kk)))))
             end do
+            call getcape_new(jci1,jci2,ici1,ici2,kz,p1d,t1d,rh1d, &
+                             srf_cape_out,srf_cin_out,td,pi,q,th,thv,z)
           else
-            !$acc parallel loop collapse(2) gang vector private(p1d,t1d,rh1d,td,pi,q,th,thv,z)
-            do i = ici1, ici2
-              do j = jci1, jci2
-                !$acc loop seq
-                do k = 1, kz
-                  kk = kzp1 - k
-                  p1d(kk) = atm1%pr(j,i,k)
-                  t1d(kk) = atm1%t(j,i,k)/sfs%psa(j,i)
-                  rh1d(kk) = min(d_one,max(d_zero, &
-                     (atm1%qx(j,i,k,iqv)/ps_out(j,i)) / &
-                     pfwsat(atm1%t(j,i,k)/ps_out(j,i),atm1%pr(j,i,k))))
-                end do
-                call getcape_new(kz,p1d,t1d,rh1d, &
-                  srf_cape_out(j,i),srf_cin_out(j,i),td,pi,q,th,thv,z)
-              end do
+            do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+              kk = kzp1 - k
+              p1d(j,i,k) = atm1%pr(j,i,kk)
+              t1d(j,i,k) = atm1%t(j,i,kk)/sfs%psa(j,i)
+              rh1d(j,i,k) = min(d_one,max(d_zero, &
+                     (atm1%qx(j,i,kk,iqv)/ps_out(j,i)) / &
+                     pfwsat(atm1%t(j,i,kk)/ps_out(j,i),atm1%pr(j,i,kk))))
             end do
+            call getcape_new(jci1,jci2,ici1,ici2,kz,p1d,t1d,rh1d, &
+                             srf_cape_out,srf_cin_out,td,pi,q,th,thv,z)
           end if
         end if
 
         if ( associated(srf_tprw_out) ) then
+          !$acc kernels
           srf_tprw_out(:,:) = d_zero
+          !$acc end kernels
           do k = 1, kz
             do concurrent ( j = jci1:jci2, i = ici1:ici2 )
               srf_tprw_out(j,i) = srf_tprw_out(j,i) + &
@@ -1118,30 +1181,32 @@ module mod_output
         if ( myid == italk ) &
           write(stdout,*) 'SRF variables written at ', rcmtimer%str( )
 
-        if ( associated(srf_tpr_out) ) srf_tpr_out = d_zero
-        if ( associated(srf_prcv_out) ) srf_prcv_out = d_zero
-        if ( associated(srf_snow_out) ) srf_snow_out = d_zero
-        if ( associated(srf_hail_out) ) srf_hail_out = d_zero
-        if ( associated(srf_grau_out) ) srf_grau_out = d_zero
-        if ( associated(srf_zpbl_out) ) srf_zpbl_out = d_zero
-        if ( associated(srf_evp_out) ) srf_evp_out = d_zero
-        if ( associated(srf_scv_out) ) srf_scv_out = d_zero
-        if ( associated(srf_srunoff_out) ) srf_srunoff_out = d_zero
-        if ( associated(srf_trunoff_out) ) srf_trunoff_out = d_zero
-        if ( associated(srf_sena_out) ) srf_sena_out = d_zero
-        if ( associated(srf_lena_out) ) srf_lena_out = d_zero
-        if ( associated(srf_flw_out) ) srf_flw_out = d_zero
-        if ( associated(srf_fsw_out) ) srf_fsw_out = d_zero
-        if ( associated(srf_fld_out) ) srf_fld_out = d_zero
-        if ( associated(srf_sina_out) ) srf_sina_out = d_zero
-        if ( associated(srf_taux_out) ) srf_taux_out = d_zero
-        if ( associated(srf_tauy_out) ) srf_tauy_out = d_zero
-        if ( associated(srf_snowmelt_out) ) srf_snowmelt_out = d_zero
-        if ( associated(srf_evpot_out) ) srf_evpot_out = d_zero
-        if ( associated(srf_sund_out) ) srf_sund_out = d_zero
-        if ( associated(srf_totcf_out) ) srf_totcf_out = d_zero
-        if ( associated(srf_pcpmax_out) ) srf_pcpmax_out = d_zero
-        if ( associated(srf_twetb_out) ) srf_twetb_out = d_zero
+        !$acc kernels
+        if ( associated(srf_tpr_out) ) srf_tpr_out(:,:) = d_zero
+        if ( associated(srf_prcv_out) ) srf_prcv_out(:,:) = d_zero
+        if ( associated(srf_snow_out) ) srf_snow_out(:,:) = d_zero
+        if ( associated(srf_hail_out) ) srf_hail_out(:,:) = d_zero
+        if ( associated(srf_grau_out) ) srf_grau_out(:,:) = d_zero
+        if ( associated(srf_zpbl_out) ) srf_zpbl_out(:,:) = d_zero
+        if ( associated(srf_evp_out) ) srf_evp_out(:,:) = d_zero
+        if ( associated(srf_scv_out) ) srf_scv_out(:,:) = d_zero
+        if ( associated(srf_srunoff_out) ) srf_srunoff_out(:,:) = d_zero
+        if ( associated(srf_trunoff_out) ) srf_trunoff_out(:,:) = d_zero
+        if ( associated(srf_sena_out) ) srf_sena_out(:,:) = d_zero
+        if ( associated(srf_lena_out) ) srf_lena_out(:,:) = d_zero
+        if ( associated(srf_flw_out) ) srf_flw_out(:,:) = d_zero
+        if ( associated(srf_fsw_out) ) srf_fsw_out(:,:) = d_zero
+        if ( associated(srf_fld_out) ) srf_fld_out(:,:) = d_zero
+        if ( associated(srf_sina_out) ) srf_sina_out(:,:) = d_zero
+        if ( associated(srf_taux_out) ) srf_taux_out(:,:) = d_zero
+        if ( associated(srf_tauy_out) ) srf_tauy_out(:,:) = d_zero
+        if ( associated(srf_snowmelt_out) ) srf_snowmelt_out(:,:) = d_zero
+        if ( associated(srf_evpot_out) ) srf_evpot_out(:,:) = d_zero
+        if ( associated(srf_sund_out) ) srf_sund_out(:,:) = d_zero
+        if ( associated(srf_totcf_out) ) srf_totcf_out(:,:) = d_zero
+        if ( associated(srf_pcpmax_out) ) srf_pcpmax_out(:,:) = d_zero
+        if ( associated(srf_twetb_out) ) srf_twetb_out(:,:) = d_zero
+        !$acc end kernels
 
         rnsrf_for_srffrq = d_zero
 
@@ -1151,28 +1216,40 @@ module mod_output
     if ( sub_stream > 0 ) then
       if ( ldosub ) then
         subfac = d_one / rnsrf_for_subfrq
-        sub_ps_out = sub_ps_out*subfac
+        !$acc kernels
+        sub_ps_out(:,:) = sub_ps_out(:,:)*subfac
+        !$acc end kernels
 
         if ( associated(sub_evp_out) ) then
-          sub_evp_out = sub_evp_out*subfac
-          sub_evp_out = max(sub_evp_out, d_zero)
+          !$acc kernels
+          sub_evp_out(:,:) = max(sub_evp_out(:,:)*subfac, 0.0_rkx)
+          !$acc end kernels
         end if
         if ( associated(sub_scv_out) ) then
-          where ( sub_scv_out < dmissval )
-            sub_scv_out = sub_scv_out*subfac
-          end where
+          do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+            if ( sub_scv_out(j,i) < dmissval ) then
+              sub_scv_out(j,i) = sub_scv_out(j,i)*subfac
+            end if
+          end do
         end if
-        if ( associated(sub_sena_out) ) &
-          sub_sena_out = sub_sena_out*subfac
+        if ( associated(sub_sena_out) ) then
+          !$acc kernels
+          sub_sena_out(:,:) = sub_sena_out(:,:)*subfac
+          !$acc end kernels
+        end if
         if ( associated(sub_srunoff_out) ) then
-          where ( sub_srunoff_out < dmissval )
-            sub_srunoff_out = sub_srunoff_out*subfac
-          end where
+          do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+            if ( sub_srunoff_out(j,i) < dmissval ) then
+              sub_srunoff_out(j,i) = sub_srunoff_out(j,i)*subfac
+            end if
+          end do
         end if
         if ( associated(sub_trunoff_out) ) then
-          where ( sub_trunoff_out < dmissval )
-            sub_trunoff_out = sub_trunoff_out*subfac
-          end where
+          do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+            if ( sub_trunoff_out(j,i) < dmissval ) then
+              sub_trunoff_out(j,i) = sub_trunoff_out(j,i)*subfac
+            end if
+          end do
         end if
 
         if ( associated(sub_u10m_out) .and. associated(sub_v10m_out) ) then
@@ -1184,11 +1261,13 @@ module mod_output
         if ( myid == italk ) &
           write(stdout,*) 'SUB variables written at ', rcmtimer%str( )
 
-        if ( associated(sub_evp_out) ) sub_evp_out = d_zero
-        if ( associated(sub_scv_out) ) sub_scv_out = d_zero
-        if ( associated(sub_sena_out) ) sub_sena_out = d_zero
-        if ( associated(sub_srunoff_out) ) sub_srunoff_out = d_zero
-        if ( associated(sub_trunoff_out) ) sub_trunoff_out = d_zero
+        !$acc kernels
+        if ( associated(sub_evp_out) ) sub_evp_out(:,:) = d_zero
+        if ( associated(sub_scv_out) ) sub_scv_out(:,:) = d_zero
+        if ( associated(sub_sena_out) ) sub_sena_out(:,:) = d_zero
+        if ( associated(sub_srunoff_out) ) sub_srunoff_out(:,:) = d_zero
+        if ( associated(sub_trunoff_out) ) sub_trunoff_out(:,:) = d_zero
+        !$acc end kernels
         rnsrf_for_subfrq = d_zero
       end if
     end if
@@ -1211,42 +1290,65 @@ module mod_output
             ps_out(j,i) = sfs%psa(j,i)
           end do
         end if
-        if ( associated(lak_tpr_out) ) &
-          lak_tpr_out = lak_tpr_out*lakfac
-        if ( associated(lak_scv_out) ) then
-          where ( mddom%ldmsk > 0 )
-            lak_scv_out = lak_scv_out*lakfac
-          elsewhere
-            lak_scv_out = dmissval
-          end where
+        if ( associated(lak_tpr_out) ) then
+          !$acc kernels
+          lak_tpr_out(:,:) = lak_tpr_out(:,:)*lakfac
+          !$acc end kernels
         end if
-        if ( associated(lak_sena_out) ) &
-          lak_sena_out = lak_sena_out*lakfac
-        if ( associated(lak_flw_out) ) &
-          lak_flw_out = lak_flw_out*lakfac
-        if ( associated(lak_fsw_out) ) &
-          lak_fsw_out = lak_fsw_out*lakfac
-        if ( associated(lak_fld_out) ) &
-          lak_fld_out = lak_fld_out*lakfac
-        if ( associated(lak_sina_out) ) &
-          lak_sina_out = lak_sina_out*lakfac
+        if ( associated(lak_scv_out) ) then
+          do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+            if ( mddom%ldmsk(j,i) > 0  ) then
+              lak_scv_out(j,i) = lak_scv_out(j,i)*lakfac
+            else
+              lak_scv_out(j,i) = dmissval
+            end if
+          end do
+        end if
+        if ( associated(lak_sena_out) ) then
+          !$acc kernels
+          lak_sena_out(:,:) = lak_sena_out(:,:)*lakfac
+          !$acc end kernels
+        end if
+        if ( associated(lak_flw_out) ) then
+          !$acc kernels
+          lak_flw_out(:,:) = lak_flw_out(:,:)*lakfac
+          !$acc end kernels
+        end if
+        if ( associated(lak_fsw_out) ) then
+          !$acc kernels
+          lak_fsw_out(:,:) = lak_fsw_out(:,:)*lakfac
+          !$acc end kernels
+        end if
+        if ( associated(lak_fld_out) ) then
+          !$acc kernels
+          lak_fld_out(:,:) = lak_fld_out(:,:)*lakfac
+          !$acc end kernels
+        end if
+        if ( associated(lak_sina_out) ) then
+          !$acc kernels
+          lak_sina_out(:,:) = lak_sina_out(:,:)*lakfac
+          !$acc end kernels
+        end if
         if ( associated(lak_evp_out) ) then
-          lak_evp_out = lak_evp_out*lakfac
-          lak_evp_out = max(lak_evp_out, d_zero)
+          !$acc kernels
+          lak_evp_out(:,:) = max(lak_evp_out(:,:)*lakfac,0.0_rkx)
+          !$acc end kernels
         end if
 
         call write_record_output_stream(lak_stream,alarm_out_lak%idate)
         if ( myid == italk ) &
           write(stdout,*) 'LAK variables written at ', rcmtimer%str( )
 
-        if ( associated(lak_tpr_out) )    lak_tpr_out = d_zero
-        if ( associated(lak_scv_out) )    lak_scv_out = d_zero
-        if ( associated(lak_sena_out) )   lak_sena_out = d_zero
-        if ( associated(lak_flw_out) )    lak_flw_out = d_zero
-        if ( associated(lak_fsw_out) )    lak_fsw_out = d_zero
-        if ( associated(lak_fld_out) )    lak_fld_out = d_zero
-        if ( associated(lak_sina_out) )   lak_sina_out = d_zero
-        if ( associated(lak_evp_out) )    lak_evp_out = d_zero
+        !$acc kernels
+        if ( associated(lak_tpr_out) )  lak_tpr_out(:,:) = d_zero
+        if ( associated(lak_scv_out) )  lak_scv_out(:,:) = d_zero
+        if ( associated(lak_sena_out) ) lak_sena_out(:,:) = d_zero
+        if ( associated(lak_flw_out) )  lak_flw_out(:,:) = d_zero
+        if ( associated(lak_fsw_out) )  lak_fsw_out(:,:) = d_zero
+        if ( associated(lak_fld_out) )  lak_fld_out(:,:) = d_zero
+        if ( associated(lak_sina_out) ) lak_sina_out(:,:) = d_zero
+        if ( associated(lak_evp_out) )  lak_evp_out(:,:) = d_zero
+        !$acc end kernels
         rnsrf_for_lakfrq = d_zero
       end if
     end if
@@ -1278,34 +1380,60 @@ module mod_output
             opt_pai_out(j,i,k) = mo_atm%pai(j,i,k)
           end do
         end if
-        if ( associated(opt_acstoarf_out) ) &
-          opt_acstoarf_out = opt_acstoarf_out * optfac
-        if ( associated(opt_acstsrrf_out) ) &
-          opt_acstsrrf_out = opt_acstsrrf_out * optfac
-        if ( associated(opt_acstalrf_out) ) &
-          opt_acstalrf_out = opt_acstalrf_out * optfac
-        if ( associated(opt_acssrlrf_out) ) &
-          opt_acssrlrf_out = opt_acssrlrf_out * optfac
-        if ( associated(opt_aastoarf_out) ) &
-          opt_aastoarf_out = opt_aastoarf_out * optfac
-        if ( associated(opt_aastsrrf_out) ) &
-          opt_aastsrrf_out = opt_aastsrrf_out * optfac
-        if ( associated(opt_aastalrf_out) ) &
-          opt_aastalrf_out = opt_aastalrf_out * optfac
-        if ( associated(opt_aassrlrf_out) ) &
-          opt_aassrlrf_out = opt_aassrlrf_out * optfac
+        if ( associated(opt_acstoarf_out) ) then
+          !$acc kernels
+          opt_acstoarf_out(:,:) = opt_acstoarf_out(:,:) * optfac
+          !$acc end kernels
+        end if
+        if ( associated(opt_acstsrrf_out) ) then
+          !$acc kernels
+          opt_acstsrrf_out(:,:) = opt_acstsrrf_out(:,:) * optfac
+          !$acc end kernels
+        end if
+        if ( associated(opt_acstalrf_out) ) then
+          !$acc kernels
+          opt_acstalrf_out(:,:) = opt_acstalrf_out(:,:) * optfac
+          !$acc end kernels
+        end if
+        if ( associated(opt_acssrlrf_out) ) then
+          !$acc kernels
+          opt_acssrlrf_out(:,:) = opt_acssrlrf_out(:,:) * optfac
+          !$acc end kernels
+        end if
+        if ( associated(opt_aastoarf_out) ) then
+          !$acc kernels
+          opt_aastoarf_out(:,:) = opt_aastoarf_out(:,:) * optfac
+          !$acc end kernels
+        end if
+        if ( associated(opt_aastsrrf_out) ) then
+          !$acc kernels
+          opt_aastsrrf_out(:,:) = opt_aastsrrf_out(:,:) * optfac
+          !$acc end kernels
+        end if
+        if ( associated(opt_aastalrf_out) ) then
+          !$acc kernels
+          opt_aastalrf_out(:,:) = opt_aastalrf_out(:,:) * optfac
+          !$acc end kernels
+        end if
+        if ( associated(opt_aassrlrf_out) ) then
+          !$acc kernels
+          opt_aassrlrf_out(:,:) = opt_aassrlrf_out(:,:) * optfac
+          !$acc end kernels
+        end if
 
         call write_record_output_stream(opt_stream,alarm_out_opt%idate)
         if ( myid == italk ) &
           write(stdout,*) 'OPT variables written at ', rcmtimer%str( )
-        if ( associated(opt_acstoarf_out) ) opt_acstoarf_out = d_zero
-        if ( associated(opt_acstsrrf_out) ) opt_acstsrrf_out = d_zero
-        if ( associated(opt_acstalrf_out) ) opt_acstalrf_out = d_zero
-        if ( associated(opt_acssrlrf_out) ) opt_acssrlrf_out = d_zero
-        if ( associated(opt_aastoarf_out) ) opt_aastoarf_out = d_zero
-        if ( associated(opt_aastsrrf_out) ) opt_aastsrrf_out = d_zero
-        if ( associated(opt_aastalrf_out) ) opt_aastalrf_out = d_zero
-        if ( associated(opt_aassrlrf_out) ) opt_aassrlrf_out = d_zero
+        !$acc kernels
+        if ( associated(opt_acstoarf_out) ) opt_acstoarf_out(:,:) = d_zero
+        if ( associated(opt_acstsrrf_out) ) opt_acstsrrf_out(:,:) = d_zero
+        if ( associated(opt_acstalrf_out) ) opt_acstalrf_out(:,:) = d_zero
+        if ( associated(opt_acssrlrf_out) ) opt_acssrlrf_out(:,:) = d_zero
+        if ( associated(opt_aastoarf_out) ) opt_aastoarf_out(:,:) = d_zero
+        if ( associated(opt_aastsrrf_out) ) opt_aastsrrf_out(:,:) = d_zero
+        if ( associated(opt_aastalrf_out) ) opt_aastalrf_out(:,:) = d_zero
+        if ( associated(opt_aassrlrf_out) ) opt_aassrlrf_out(:,:) = d_zero
+        !$acc end kernels
         rnrad_for_optfrq = d_zero
       end if
     end if
@@ -1363,18 +1491,26 @@ module mod_output
           end do
         end if
 
-        if ( associated(shf_pcpavg_out) ) &
-          shf_pcpavg_out = shf_pcpavg_out * dtsrf/3600.0_rkx
-        if ( associated(shf_pcprcv_out) ) &
-          shf_pcprcv_out = shf_pcprcv_out * dtsrf/3600.0_rkx
+        if ( associated(shf_pcpavg_out) ) then
+          !$acc kernels
+          shf_pcpavg_out(:,:) = shf_pcpavg_out(:,:) * dtsrf/3600.0_rkx
+          !$acc end kernels
+        end if
+        if ( associated(shf_pcprcv_out) ) then
+          !$acc kernels
+          shf_pcprcv_out(:,:) = shf_pcprcv_out(:,:) * dtsrf/3600.0_rkx
+          !$acc end kernels
+        end if
         call write_record_output_stream(shf_stream,alarm_out_shf%idate)
         if ( myid == italk ) &
           write(stdout,*) 'SHF variables written at ', rcmtimer%str( )
 
-        if ( associated(shf_pcpavg_out) ) shf_pcpavg_out = d_zero
-        if ( associated(shf_pcpmax_out) ) shf_pcpmax_out = d_zero
-        if ( associated(shf_pcprcv_out) ) shf_pcprcv_out = d_zero
-        if ( associated(shf_twetb_out) ) shf_twetb_out = d_zero
+        !$acc kernels
+        if ( associated(shf_pcpavg_out) ) shf_pcpavg_out(:,:) = d_zero
+        if ( associated(shf_pcpmax_out) ) shf_pcpmax_out(:,:) = d_zero
+        if ( associated(shf_pcprcv_out) ) shf_pcprcv_out(:,:) = d_zero
+        if ( associated(shf_twetb_out) ) shf_twetb_out(:,:) = d_zero
+        !$acc end kernels
       end if
     end if
 
@@ -1395,45 +1531,60 @@ module mod_output
             ps_out(j,i) = sfs%psa(j,i)
           end do
         end if
-        if ( associated(sts_pcpavg_out) ) &
-          sts_pcpavg_out = sts_pcpavg_out*stsfac
-        if ( associated(sts_t2avg_out) ) &
-          sts_t2avg_out = sts_t2avg_out*stsfac
-        if ( associated(sts_psavg_out) ) &
-          sts_psavg_out = sts_psavg_out*stsfac
+        if ( associated(sts_pcpavg_out) ) then
+          !$acc kernels
+          sts_pcpavg_out(:,:) = sts_pcpavg_out(:,:)*stsfac
+          !$acc end kernels
+        end if
+        if ( associated(sts_t2avg_out) ) then
+          !$acc kernels
+          sts_t2avg_out(:,:,:) = sts_t2avg_out(:,:,:)*stsfac
+          !$acc end kernels
+        end if
+        if ( associated(sts_psavg_out) ) then
+          !$acc kernels
+          sts_psavg_out(:,:) = sts_psavg_out(:,:)*stsfac
+          !$acc end kernels
+        end if
         if ( associated(sts_srunoff_out) ) then
-          where ( mddom%ldmsk == 1 )
-            sts_srunoff_out = sts_srunoff_out*stsfac
-          elsewhere
-            sts_srunoff_out = dmissval
-          end where
+          do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+            if ( mddom%ldmsk(j,i) == 1 ) then
+              sts_srunoff_out(j,i) = sts_srunoff_out(j,i)*stsfac
+            else
+              sts_srunoff_out(j,i) = dmissval
+            end if
+          end do
         end if
         if ( associated(sts_trunoff_out) ) then
-          where ( mddom%ldmsk == 1 )
-            sts_trunoff_out = sts_trunoff_out*stsfac
-          elsewhere
-            sts_trunoff_out = dmissval
-          end where
+          do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+            if ( mddom%ldmsk(j,i) == 1 ) then
+              sts_trunoff_out(j,i) = sts_trunoff_out(j,i)*stsfac
+            else
+              sts_trunoff_out(j,i) = dmissval
+            end if
+          end do
         end if
 
         call write_record_output_stream(sts_stream,alarm_out_sts%idate)
         if ( myid == italk ) &
           write(stdout,*) 'STS variables written at ', rcmtimer%str( )
 
-        if ( associated(sts_pcpavg_out) )  sts_pcpavg_out  = d_zero
-        if ( associated(sts_t2avg_out) )   sts_t2avg_out   = d_zero
-        if ( associated(sts_psavg_out) )   sts_psavg_out   = d_zero
-        if ( associated(sts_tgmax_out) )   sts_tgmax_out   = -1.e30_rkx
-        if ( associated(sts_tgmin_out) )   sts_tgmin_out   =  1.e30_rkx
-        if ( associated(sts_wsgsmax_out) ) sts_wsgsmax_out = -1.e30_rkx
-        if ( associated(sts_t2max_out) )   sts_t2max_out   = -1.e30_rkx
-        if ( associated(sts_t2min_out) )   sts_t2min_out   =  1.e30_rkx
-        if ( associated(sts_w10max_out) )  sts_w10max_out  = -1.e30_rkx
-        if ( associated(sts_psmin_out) )   sts_psmin_out   =  1.e30_rkx
-        if ( associated(sts_pcpmax_out) )  sts_pcpmax_out  = -1.e30_rkx
-        if ( associated(sts_sund_out) )    sts_sund_out    = d_zero
-        if ( associated(sts_srunoff_out) ) sts_srunoff_out = d_zero
-        if ( associated(sts_trunoff_out) ) sts_trunoff_out = d_zero
+        !$acc kernels
+        if ( associated(sts_pcpavg_out) )  sts_pcpavg_out(:,:)   = d_zero
+        if ( associated(sts_t2avg_out) )   sts_t2avg_out(:,:,:)  = d_zero
+        if ( associated(sts_psavg_out) )   sts_psavg_out(:,:)    = d_zero
+        if ( associated(sts_tgmax_out) )   sts_tgmax_out(:,:)    = -1.e30_rkx
+        if ( associated(sts_tgmin_out) )   sts_tgmin_out(:,:)    =  1.e30_rkx
+        if ( associated(sts_wsgsmax_out) ) sts_wsgsmax_out(:,:)  = -1.e30_rkx
+        if ( associated(sts_t2max_out) )   sts_t2max_out(:,:,:)  = -1.e30_rkx
+        if ( associated(sts_t2min_out) )   sts_t2min_out(:,:,:)  =  1.e30_rkx
+        if ( associated(sts_w10max_out) )  sts_w10max_out(:,:,:) = -1.e30_rkx
+        if ( associated(sts_psmin_out) )   sts_psmin_out(:,:)    =  1.e30_rkx
+        if ( associated(sts_pcpmax_out) )  sts_pcpmax_out(:,:)   = -1.e30_rkx
+        if ( associated(sts_sund_out) )    sts_sund_out(:,:)     = d_zero
+        if ( associated(sts_srunoff_out) ) sts_srunoff_out(:,:)  = d_zero
+        if ( associated(sts_trunoff_out) ) sts_trunoff_out(:,:)  = d_zero
+        !$acc end kernels
         rnsrf_for_day = d_zero
       end if
     end if
@@ -1465,18 +1616,32 @@ module mod_output
             rad_pai_out(j,i,k) = mo_atm%pai(j,i,k)
           end do
         end if
-        if ( associated(rad_higcl_out) ) &
-          rad_higcl_out = max(min(rad_higcl_out * radfac,d_one),d_zero) * d_100
-        if ( associated(rad_midcl_out) ) &
-          rad_midcl_out = max(min(rad_midcl_out * radfac,d_one),d_zero) * d_100
-        if ( associated(rad_lowcl_out) ) &
-          rad_lowcl_out = max(min(rad_lowcl_out * radfac,d_one),d_zero) * d_100
+        if ( associated(rad_higcl_out) ) then
+          !$acc kernels
+          rad_higcl_out(:,:) = max(min(rad_higcl_out(:,:) * &
+                  radfac,d_one),d_zero) * d_100
+          !$acc end kernels
+        end if
+        if ( associated(rad_midcl_out) ) then
+          !$acc kernels
+          rad_midcl_out(:,:) = max(min(rad_midcl_out(:,:) * &
+                  radfac,d_one),d_zero) * d_100
+          !$acc end kernels
+        end if
+        if ( associated(rad_lowcl_out) ) then
+          !$acc kernels
+          rad_lowcl_out(:,:) = max(min(rad_lowcl_out(:,:) * &
+                  radfac,d_one),d_zero) * d_100
+          !$acc end kernels
+        end if
         call write_record_output_stream(rad_stream,alarm_out_rad%idate)
         if ( myid == italk ) &
           write(stdout,*) 'RAD variables written at ', rcmtimer%str( )
-        if ( associated(rad_higcl_out) ) rad_higcl_out = d_zero
-        if ( associated(rad_midcl_out) ) rad_midcl_out = d_zero
-        if ( associated(rad_lowcl_out) ) rad_lowcl_out = d_zero
+        !$acc kernels
+        if ( associated(rad_higcl_out) ) rad_higcl_out(:,:) = d_zero
+        if ( associated(rad_midcl_out) ) rad_midcl_out(:,:) = d_zero
+        if ( associated(rad_lowcl_out) ) rad_lowcl_out(:,:) = d_zero
+        !$acc end kernels
         rnrad_for_radfrq = d_zero
       end if
     end if
@@ -1509,48 +1674,68 @@ module mod_output
       if ( ldosav ) then
         if ( do_parallel_save ) then
           if ( idynamic == 3 ) then
-            atm_u_io(jde1:jde2,ice1:ice2,:) = mo_atm%u(jde1:jde2,ice1:ice2,:)
-            atm_v_io(jce1:jce2,ide1:ide2,:) = mo_atm%v(jce1:jce2,ide1:ide2,:)
-            atm_w_io(jce1:jce2,ice1:ice2,:) = mo_atm%w(jce1:jce2,ice1:ice2,:)
-            atm_t_io(jce1:jce2,ice1:ice2,:) = mo_atm%t(jce1:jce2,ice1:ice2,:)
-            atm_pai_io(jce1:jce2,ice1:ice2,:) = &
-                              mo_atm%pai(jce1:jce2,ice1:ice2,:)
-            atm_qx_io(jce1:jce2,ice1:ice2,:,:) = &
-                               mo_atm%qx(jce1:jce2,ice1:ice2,:,:)
+            do concurrent ( j = jde1:jde2, i = ice1:ice2, k = 1:kz )
+              atm_u_io(j,i,k) = mo_atm%u(j,i,k)
+            end do
+            do concurrent ( j = jce1:jce2, i = ide1:ide2, k = 1:kz )
+              atm_v_io(j,i,k) = mo_atm%v(j,i,k)
+            end do
+            do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
+              atm_t_io(j,i,k) = mo_atm%t(j,i,k)
+              atm_pai_io(j,i,k) = mo_atm%pai(j,i,k)
+            end do
+            do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kzp1 )
+              atm_w_io(j,i,k) = mo_atm%w(j,i,k)
+            end do
+            do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz, n = 1:nqx )
+              atm_qx_io(j,i,k,n) = mo_atm%qx(j,i,k,n)
+            end do
             if ( ibltyp == 2 ) then
-              atm_tke_io(jce1:jce2,ice1:ice2,:) = &
-                       mo_atm%tke(jce1:jce2,ice1:ice2,:)
+              do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kzp1 )
+                atm_tke_io(j,i,k) = mo_atm%tke(j,i,k)
+              end do
             end if
             if ( ichem == 1 ) then
-              trac_io(jce1:jce2,ice1:ice2,:,:) = &
-                                mo_atm%trac(jce1:jce2,ice1:ice2,:,:)
+              do concurrent ( j = jce1:jce2, i = ice1:ice2, &
+                              k = 1:kz, n = 1:ntr )
+                trac_io(j,i,k,n) = mo_atm%trac(j,i,k,n)
+              end do
             end if
-            ps_io(jce1:jce2,ice1:ice2) = sfs%psa(jce1:jce2,ice1:ice2)
+            do concurrent ( j = jce1:jce2, i = ice1:ice2 )
+              ps_io(j,i) = sfs%psa(j,i)
+            end do
           else
-            atm1_u_io(jde1:jde2,ide1:ide2,:) = atm1%u(jde1:jde2,ide1:ide2,:)
-            atm1_v_io(jde1:jde2,ide1:ide2,:) = atm1%v(jde1:jde2,ide1:ide2,:)
-            atm1_t_io(jce1:jce2,ice1:ice2,:) = atm1%t(jce1:jce2,ice1:ice2,:)
-            atm1_qx_io(jce1:jce2,ice1:ice2,:,:) = &
-                               atm1%qx(jce1:jce2,ice1:ice2,:,:)
-            atm2_u_io(jde1:jde2,ide1:ide2,:) = atm2%u(jde1:jde2,ide1:ide2,:)
-            atm2_v_io(jde1:jde2,ide1:ide2,:) = atm2%v(jde1:jde2,ide1:ide2,:)
-            atm2_t_io(jce1:jce2,ice1:ice2,:) = atm2%t(jce1:jce2,ice1:ice2,:)
-            atm2_qx_io(jce1:jce2,ice1:ice2,:,:) = &
-                               atm2%qx(jce1:jce2,ice1:ice2,:,:)
+            do concurrent ( j = jde1:jde2, i = ide1:ide2, k = 1:kz )
+              atm1_u_io(j,i,k) = atm1%u(j,i,k)
+              atm1_v_io(j,i,k) = atm1%v(j,i,k)
+              atm2_u_io(j,i,k) = atm2%u(j,i,k)
+              atm2_v_io(j,i,k) = atm2%v(j,i,k)
+            end do
+            do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
+              atm1_t_io(j,i,k) = atm1%t(j,i,k)
+              atm2_t_io(j,i,k) = atm2%t(j,i,k)
+            end do
+            do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz, n = 1:nqx )
+              atm1_qx_io(j,i,k,n) = atm1%qx(j,i,k,n)
+              atm2_qx_io(j,i,k,n) = atm2%qx(j,i,k,n)
+            end do
             if ( ibltyp == 2 ) then
-              atm1_tke_io(jce1:jce2,ice1:ice2,:) = &
-                       atm1%tke(jce1:jce2,ice1:ice2,:)
-              atm2_tke_io(jce1:jce2,ice1:ice2,:) = &
-                       atm2%tke(jce1:jce2,ice1:ice2,:)
+              do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kzp1 )
+                atm1_tke_io(j,i,k) = atm1%tke(j,i,k)
+                atm2_tke_io(j,i,k) = atm2%tke(j,i,k)
+              end do
             end if
             if ( ichem == 1 ) then
-              chia_io(jce1:jce2,ice1:ice2,:,:) = &
-                                atm1%chi(jce1:jce2,ice1:ice2,:,:)
-              chib_io(jce1:jce2,ice1:ice2,:,:) = &
-                                atm2%chi(jce1:jce2,ice1:ice2,:,:)
+              do concurrent ( j = jce1:jce2, i = ice1:ice2, &
+                      k = 1:kz, n = 1:ntr )
+                chia_io(j,i,k,n) = atm1%chi(j,i,k,n)
+                chib_io(j,i,k,n) = atm2%chi(j,i,k,n)
+              end do
             end if
-            psa_io(jce1:jce2,ice1:ice2) = sfs%psa(jce1:jce2,ice1:ice2)
-            psb_io(jce1:jce2,ice1:ice2) = sfs%psb(jce1:jce2,ice1:ice2)
+            do concurrent ( j = jce1:jce2, i = ice1:ice2 )
+              psa_io(j,i) = sfs%psa(j,i)
+              psb_io(j,i) = sfs%psb(j,i)
+            end do
           end if
           if ( ibltyp == 2 ) then
             kpbl_io = kpbl
@@ -1567,10 +1752,14 @@ module mod_output
             tke_pbl_io = atms%tkepbl
           end if
           if ( idynamic == 2 ) then
-            atm1_pp_io(jce1:jce2,ice1:ice2,:) = atm1%pp(jce1:jce2,ice1:ice2,:)
-            atm2_pp_io(jce1:jce2,ice1:ice2,:) = atm2%pp(jce1:jce2,ice1:ice2,:)
-            atm1_w_io(jce1:jce2,ice1:ice2,:) = atm1%w(jce1:jce2,ice1:ice2,:)
-            atm2_w_io(jce1:jce2,ice1:ice2,:) = atm2%w(jce1:jce2,ice1:ice2,:)
+            do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kz )
+              atm1_pp_io(j,i,k) = atm1%pp(j,i,k)
+              atm2_pp_io(j,i,k) = atm2%pp(j,i,k)
+            end do
+            do concurrent ( j = jce1:jce2, i = ice1:ice2, k = 1:kzp1 )
+              atm1_w_io(j,i,k) = atm1%w(j,i,k)
+              atm2_w_io(j,i,k) = atm2%w(j,i,k)
+            end do
           end if
           hfx_io = sfs%hfx
           qfx_io = sfs%qfx
@@ -1584,6 +1773,7 @@ module mod_output
           rah_io = sfs%rah1
           br_io = sfs%br
           q2m_io = sfs%q2m
+          t2m_io = sfs%t2m
           u10m_io = sfs%u10m
           v10m_io = sfs%v10m
           w10m_io = sfs%w10m
@@ -1659,7 +1849,9 @@ module mod_output
           end if
 #else
           if ( imask == 2 ) then
-            lndcat_io(jce1:jce2,ice1:ice2) = mddom%lndcat(jce1:jce2,ice1:ice2)
+            do concurrent ( j = jce1:jce2, i = ice1:ice2 )
+              lndcat_io(j,i) = mddom%lndcat(j,i)
+            end do
           end if
 #endif
           if ( idcsst == 1 ) then
@@ -1669,8 +1861,10 @@ module mod_output
             tdeltas_io = lms%tdeltas
           end if
           if ( idynamic == 1 ) then
-            dstor_io(jde1:jde2,ide1:ide2,:) = dstor(jde1:jde2,ide1:ide2,:)
-            hstor_io(jde1:jde2,ide1:ide2,:) = hstor(jde1:jde2,ide1:ide2,:)
+            do concurrent ( j = jce1:jce2, i = ice1:ice2, n = 1:nsplit )
+              dstor_io(j,i,n) = dstor(j,i,n)
+              hstor_io(j,i,n) = hstor(j,i,n)
+            end do
           end if
           if ( ichem == 1 ) then
             convpr_io = convpr
@@ -1767,6 +1961,7 @@ module mod_output
           call grid_collect(sfs%rah1,rah_io,jci1,jci2,ici1,ici2)
           call grid_collect(sfs%br,br_io,jci1,jci2,ici1,ici2)
           call grid_collect(sfs%q2m,q2m_io,jci1,jci2,ici1,ici2)
+          call grid_collect(sfs%t2m,t2m_io,jci1,jci2,ici1,ici2)
           call grid_collect(sfs%u10m,u10m_io,jci1,jci2,ici1,ici2)
           call grid_collect(sfs%v10m,v10m_io,jci1,jci2,ici1,ici2)
           call grid_collect(sfs%w10m,w10m_io,jci1,jci2,ici1,ici2)
@@ -2042,50 +2237,6 @@ module mod_output
     end do
   end subroutine wstagtox
 
-  subroutine uvstagtox(u,v,ux,vx)
-    implicit none
-    real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: u, v
-    real(rkx), intent(inout), dimension(:,:,:), pointer, contiguous :: ux, vx
-    integer(ik4) :: i, j, k
-
-    call exchange_lr(u,2,jde1,jde2,ice1,ice2,1,kz)
-    call exchange_bt(v,2,jce1,jce2,ide1,ide2,1,kz)
-
-    ! Compute U-wind on T points
-
-    do concurrent ( j = jci1:jci2, i = ice1:ice2, k = 1:kz )
-      ux(j,i,k) = 0.5625_rkx * (u(j+1,i,k)+u(j,i,k)) - &
-                  0.0625_rkx * (u(j+2,i,k)+u(j-1,i,k))
-    end do
-    if ( ma%has_bdyleft ) then
-      do concurrent ( i = ice1:ice2, k = 1:kz )
-        ux(jce1,i,k) = d_half * (u(jde1,i,k)+u(jdi1,i,k))
-      end do
-    end if
-    if ( ma%has_bdyright ) then
-      do concurrent ( i = ice1:ice2, k = 1:kz )
-        ux(jce2,i,k) = d_half*(u(jde2,i,k) + u(jdi2,i,k))
-      end do
-    end if
-
-    ! Compute V-wind on T points
-
-    do concurrent ( j = jce1:jce2, i = ici1:ici2, k = 1:kz )
-      vx(j,i,k) = 0.5625_rkx * (v(j,i+1,k)+v(j,i,k)) - &
-                  0.0625_rkx * (v(j,i+2,k)+v(j,i-1,k))
-    end do
-    if ( ma%has_bdybottom ) then
-      do concurrent ( j = jce1:jce2, k = 1:kz )
-        vx(j,ice1,k) = d_half * (v(j,ide1,k)+v(j,idi1,k))
-      end do
-    end if
-    if ( ma%has_bdytop ) then
-      do concurrent ( j = jce1:jce2, k = 1:kz )
-        vx(j,ice2,k) = d_half*(v(j,ide2,k) + v(j,idi2,k))
-      end do
-    end if
-  end subroutine uvstagtox
-
   subroutine windcompute(pj,u,v,h)
     implicit none
     type(regcm_projection), intent(in) :: pj
@@ -2095,7 +2246,6 @@ module mod_output
     integer(ik4) :: i, j, k
     if ( associated(u) .and. associated(v) ) then
       if ( idynamic == 3 ) then
-        call uvstagtox(mo_atm%u,mo_atm%v,mo_atm%ux,mo_atm%vx)
         do i = ici1, ici2
           do j = jci1, jci2
             zz = mo_atm%zeta(j,i,kz)

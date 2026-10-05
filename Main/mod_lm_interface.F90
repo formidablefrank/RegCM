@@ -80,7 +80,6 @@ module mod_lm_interface
 #endif
 
   real(rkx), pointer, contiguous, dimension(:,:) :: slp => null( )
-  real(rkx), pointer, contiguous, dimension(:,:) :: sfp => null( )
   real(rkx), pointer, contiguous, dimension(:,:) :: slp1 => null( )
 
   type(lm_exchange) :: lm
@@ -245,9 +244,8 @@ module mod_lm_interface
       call getmem(lms%tskin,1,nnsg,jci1,jci2,ici1,ici2,'sst:tskin')
       call getmem(lms%sst,1,nnsg,jci1,jci2,ici1,ici2,'sst:sst')
     end if
-    call getmem(sfp,jce1ga,jce2ga,ice1ga,ice2ga,'lm:sfp')
     call getmem(slp,jce1ga,jce2ga,ice1ga,ice2ga,'lm:slp')
-    call getmem(slp1,jce1ga,jce2ga,ice1ga,ice2ga,'lm:slp1')
+    call getmem(slp1,jce1,jce2,ice1,ice2,'lm:slp1')
   end subroutine allocate_surface_model
 
   subroutine init_surface_model
@@ -341,6 +339,7 @@ module mod_lm_interface
     call assignpnt(sfs%rah1,lm%rah1)
     call assignpnt(sfs%br,lm%br)
     call assignpnt(sfs%q2m,lm%q2m)
+    call assignpnt(sfs%t2m,lm%t2m)
     call assignpnt(sfs%dtrnof,lm%dtrnof)
     call assignpnt(zpbl,lm%hpbl)
     call assignpnt(pptc,lm%cprate)
@@ -506,8 +505,9 @@ module mod_lm_interface
     do concurrent ( n = 1:nnsg, j = jci1:jci2, i = ici1:ici2 )
       if ( lm%ldmsk1(n,j,i) == 1 ) then
         wspd = sqrt(lm%uatm(j,i)**2+lm%vatm(j,i)**2)
-        lms%taux(n,j,i) = lms%drag(n,j,i)*lm%uatm(j,i)/wspd
-        lms%tauy(n,j,i) = lms%drag(n,j,i)*lm%vatm(j,i)/wspd
+        lms%taux(n,j,i) = lms%drag(n,j,i) * (lm%uatm(j,i)/wspd)
+        lms%tauy(n,j,i) = lms%drag(n,j,i) * (lm%vatm(j,i)/wspd)
+        lms%ustar(n,j,i) = sqrt(lms%drag(n,j,i)/lms%rhoa(n,j,i))
       end if
     end do
 #endif
@@ -517,8 +517,6 @@ module mod_lm_interface
       lms%w10m(n,j,i)  = sqrt(lms%u10m(n,j,i)**2 + lms%v10m(n,j,i)**2)
       if ( lm%ldmsk1(n,j,i) == 1 ) then
         lms%rhoa(n,j,i) = lms%sfcp(n,j,i)/(rgas*lms%t2m(n,j,i))
-        lms%ustar(n,j,i) = sqrt(sqrt(lms%taux(n,j,i)**2 + &
-                              lms%tauy(n,j,i)**2)/lms%rhoa(n,j,i))
       end if
     end do
     !$acc kernels
@@ -532,6 +530,7 @@ module mod_lm_interface
     lm%rah1 = sum(lms%rah1,1)*rdnnsg
     lm%br = sum(lms%br,1)*rdnnsg
     lm%q2m = sum(lms%q2m,1)*rdnnsg
+    lm%t2m = sum(lms%t2m,1)*rdnnsg
     lm%w10m = sum(lms%w10m,1)*rdnnsg
     lm%zo = sum(lms%zo,1)*rdnnsg
     lm%tgbb = sum(lms%tgbb,1)*rdnnsg
@@ -634,6 +633,10 @@ module mod_lm_interface
     implicit none
     type(exp_data), intent(inout) :: expfie
     integer(ik4) :: j, i
+    real(rkx), parameter :: minwind = 0.5_rkx
+    real(rkx), parameter :: minwindcp = minwind*rsqrt2
+    real(rkx), parameter :: minstress = 0.0075_rkx*rsqrt2
+    real(rkx), parameter :: minustar = 2.0E-3_rkx
 
     if ( .not. associated(expfie%psfc) ) then
       call fatal(__FILE__,__LINE__, &
@@ -655,14 +658,36 @@ module mod_lm_interface
       expfie%wndv(j,i) = lm%v10m(j,i)
       expfie%taux(j,i) = sum(lms%taux(:,j,i))*rdnnsg
       expfie%tauy(j,i) = sum(lms%tauy(:,j,i))*rdnnsg
+      ! Ensure wind at least approx 0.5 m/s
+      if ( expfie%wndu(j,i) >= 0.0_rkx ) then
+        expfie%wndu(j,i) = max(expfie%wndu(j,i),minwindcp)
+      else
+        expfie%wndu(j,i) = min(expfie%wndu(j,i),-minwindcp)
+      end if
+      if ( expfie%wndv(j,i) >= 0.0_rkx ) then
+        expfie%wndv(j,i) = max(expfie%wndv(j,i),minwindcp)
+      else
+        expfie%wndv(j,i) = min(expfie%wndv(j,i),-minwindcp)
+      end if
+      if ( expfie%taux(j,i) >= 0.0_rkx ) then
+        expfie%taux(j,i) = max(expfie%taux(j,i),minstress)
+      else
+        expfie%taux(j,i) = min(expfie%taux(j,i),-minstress)
+      end if
+      if ( expfie%tauy(j,i) >= 0.0_rkx ) then
+        expfie%tauy(j,i) = max(expfie%tauy(j,i),minstress)
+      else
+        expfie%tauy(j,i) = min(expfie%tauy(j,i),-minstress)
+      end if
       expfie%sflx(j,i) = (sum(lms%evpr(:,j,i))-sum(lms%prcp(:,j,i)))*rdnnsg
       expfie%snow(j,i) = sum(lms%sncv(:,j,i))*rdnnsg
-      expfie%wspd(j,i) = sqrt(expfie%wndu(j,i)**2+expfie%wndv(j,i)**2)
+      expfie%wspd(j,i) = max(sqrt(expfie%wndu(j,i)**2 + &
+                                  expfie%wndv(j,i)**2), minwind)
       expfie%wdir(j,i) = atan2(expfie%wndu(j,i), expfie%wndv(j,i))
       if (expfie%wdir(j,i) < d_zero) then
         expfie%wdir(j,i) = expfie%wdir(j,i)+twopi
       end if
-      expfie%ustr(j,i) = sum(lms%ustar(:,j,i))*rdnnsg
+      expfie%ustr(j,i) = max(sum(lms%ustar(:,j,i))*rdnnsg,minustar)
       expfie%nflx(j,i) = lm%rswf(j,i) - expfie%lhfx(j,i) - &
                          expfie%shfx(j,i) - lm%rlwf(j,i)
       expfie%rnof(j,i) = lm%dtrnof(j,i)
@@ -865,58 +890,59 @@ module mod_lm_interface
     integer(ik4) :: i, j, n, ns, nl
     real(rkx) :: tas, ps, es, qs, qas, uas, rh, desdt
     real(rkx) :: sws, lws, xsum
-    integer(ik4), pointer, contiguous :: lm_iveg(:,:)
-    integer(ik4), pointer, contiguous :: lm_ldmsk(:,:)
-    real(rkx), pointer, contiguous :: lm_totcf(:,:)
-    real(rkx), pointer, contiguous :: lm_qfx(:,:)
-    real(rkx), pointer, contiguous :: lm_cprate(:,:)
-    real(rkx), pointer, contiguous :: lm_snwrat(:,:)
-    real(rkx), pointer, contiguous :: lm_csrate(:,:)
-    real(rkx), pointer, contiguous :: lm_grprat(:,:)
-    real(rkx), pointer, contiguous :: lm_hairat(:,:)
-    real(rkx), pointer, contiguous :: lm_hpbl(:,:)
-    real(rkx), pointer, contiguous :: lm_q2m(:,:)
-    real(rkx), pointer, contiguous :: lm_w10m(:,:)
-    real(rkx), pointer, contiguous :: lm_u10m(:,:)
-    real(rkx), pointer, contiguous :: lm_v10m(:,:)
-    real(rkx), pointer, contiguous :: lm_rswf(:,:)
-    real(rkx), pointer, contiguous :: lm_rlwf(:,:)
-    real(rkx), pointer, contiguous :: lm_dwrlwf(:,:)
-    real(rkx), pointer, contiguous :: lm_solinc(:,:)
-    real(rkx), pointer, contiguous :: lm_sfps(:,:)
-    real(rkx), pointer, contiguous :: lm_swdiralb(:,:)
-    real(rkx), pointer, contiguous :: lm_swdifalb(:,:)
-    real(rkx), pointer, contiguous :: lm_ncprate(:,:)
-    real(rkx), pointer, contiguous :: lm_wetdepflx(:,:,:)
-    real(rkx), pointer, contiguous :: lm_drydepflx(:,:,:)
-    real(rkx), pointer, contiguous :: lms_prcp(:,:,:)
-    real(rkx), pointer, contiguous :: lms_sncv(:,:,:)
-    real(rkx), pointer, contiguous :: lms_srnof(:,:,:)
-    real(rkx), pointer, contiguous :: lms_trnof(:,:,:)
-    real(rkx), pointer, contiguous :: lms_sent(:,:,:)
-    real(rkx), pointer, contiguous :: lms_evpr(:,:,:)
-    real(rkx), pointer, contiguous :: lms_q2m(:,:,:)
-    real(rkx), pointer, contiguous :: lms_t2m(:,:,:)
-    real(rkx), pointer, contiguous :: lms_sfcp(:,:,:)
-    real(rkx), pointer, contiguous :: lms_tgrd(:,:,:)
-    real(rkx), pointer, contiguous :: lms_snwm(:,:,:)
-    real(rkx), pointer, contiguous :: lms_taux(:,:,:)
-    real(rkx), pointer, contiguous :: lms_tauy(:,:,:)
-    real(rkx), pointer, contiguous :: lms_tgbb(:,:,:)
-    real(rkx), pointer, contiguous :: lms_drag(:,:,:)
-    real(rkx), pointer, contiguous :: lms_ustar(:,:,:)
-    real(rkx), pointer, contiguous :: lms_zo(:,:,:)
-    real(rkx), pointer, contiguous :: lms_rhoa(:,:,:)
-    real(rkx), pointer, contiguous :: lms_tlef(:,:,:)
-    real(rkx), pointer, contiguous :: lms_sfice(:,:,:)
-    real(rkx), pointer, contiguous :: lms_sw(:,:,:,:)
+    integer(ik4), pointer, contiguous :: lm_iveg(:,:) => null( )
+    integer(ik4), pointer, contiguous :: lm_ldmsk(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_totcf(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_qfx(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_cprate(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_snwrat(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_csrate(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_grprat(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_hairat(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_hpbl(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_q2m(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_t2m(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_w10m(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_u10m(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_v10m(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_rswf(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_rlwf(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_dwrlwf(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_solinc(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_sfps(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_swdiralb(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_swdifalb(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_ncprate(:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_wetdepflx(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lm_drydepflx(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_prcp(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_sncv(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_srnof(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_trnof(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_sent(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_evpr(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_q2m(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_t2m(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_sfcp(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_tgrd(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_snwm(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_taux(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_tauy(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_tgbb(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_drag(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_ustar(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_zo(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_rhoa(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_tlef(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_sfice(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_sw(:,:,:,:) => null( )
 #ifndef CLM
-    logical, pointer, contiguous :: lms_lakmsk(:,:,:)
-    real(rkx), pointer, contiguous :: lms_tlake(:,:,:,:)
+    logical, pointer, contiguous :: lms_lakmsk(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_tlake(:,:,:,:) => null( )
 #endif
 #ifdef CLM45
-    real(rkx), pointer, contiguous :: lms_hfso(:,:,:)
-    real(rkx), pointer, contiguous :: lms_tsoi(:,:,:,:)
+    real(rkx), pointer, contiguous :: lms_hfso(:,:,:) => null( )
+    real(rkx), pointer, contiguous :: lms_tsoi(:,:,:,:) => null( )
 #endif
 
     lm_iveg => lm%iveg
@@ -930,6 +956,7 @@ module mod_lm_interface
     lm_hairat => lm%hairat
     lm_hpbl => lm%hpbl
     lm_q2m => lm%q2m
+    lm_t2m => lm%t2m
     lm_w10m => lm%w10m
     lm_u10m => lm%u10m
     lm_v10m => lm%v10m
@@ -1160,7 +1187,7 @@ module mod_lm_interface
               tas = tas*rdnnsg
               ps = ps*rdnnsg
               es = pfesat(tas,ps)
-              qs = pfwsat(tas,ps)
+              qs = pfqsat(tas,ps)
               qas = lm_q2m(j,i)
               uas = lm_w10m(j,i)
               rh = min(max((qas/qs),d_zero),d_one)
@@ -1225,7 +1252,7 @@ module mod_lm_interface
             end do
             tas = tas*rdnnsg
             ps = ps*rdnnsg
-            qs = pfwsat(tas,ps)
+            qs = pfqsat(tas,ps)
             qas = lm_q2m(j,i)
             rh = min(max((qas/qs),d_zero),d_one)*100.0_rkx
             shf_twetb_out(j,i) = max(shf_twetb_out(j,i), &
@@ -1268,7 +1295,7 @@ module mod_lm_interface
               end do
               tas = tas*rdnnsg
               ps = ps*rdnnsg
-              qs = pfwsat(tas,ps)
+              qs = pfqsat(tas,ps)
               qas = lm_q2m(j,i)
               rh = min(max((qas/qs),d_zero),d_one)*100.0_rkx
               srf_twetb_out(j,i) = max(srf_twetb_out(j,i), &
@@ -1620,12 +1647,7 @@ module mod_lm_interface
         end if
         if ( associated(srf_t2m_out) ) then
           do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-            xsum = d_zero
-            !$acc loop seq
-            do ns = 1, nnsg
-              xsum = xsum + lms_t2m(ns,j,i)
-            end do
-            srf_t2m_out(j,i,1) = xsum*rdnnsg
+            srf_t2m_out(j,i,1) = lm_t2m(j,i)
           end do
         end if
         if ( associated(srf_q2m_out) ) then
@@ -1643,7 +1665,7 @@ module mod_lm_interface
               qas = lms_q2m(n,j,i)
               tas = lms_t2m(n,j,i)
               ps = lms_sfcp(n,j,i)
-              qs = pfwsat(tas,ps)
+              qs = pfqsat(tas,ps)
               srf_rh2m_out(j,i,1) = srf_rh2m_out(j,i,1) + &
                             min(max((qas/qs),rhmin),rhmax)*d_100
             end do
@@ -1694,7 +1716,7 @@ module mod_lm_interface
             end do
             tas = tas*rdnnsg
             ps = ps*rdnnsg
-            qs = pfwsat(tas,ps)
+            qs = pfqsat(tas,ps)
             qas = lm_q2m(j,i)
             rh = min(max((qas/qs),d_zero),d_one)
             srf_htindx_out(j,i) = heatindex(tas,rh)
@@ -1749,7 +1771,9 @@ module mod_lm_interface
 #endif
         if ( associated(srf_mslp_out) ) then
           call mslp
+          !$acc kernels
           srf_mslp_out(jci1:jci2,ici1:ici2) = slp(jci1:jci2,ici1:ici2)
+          !$acc end kernels
         end if
       end if
 
@@ -1827,8 +1851,8 @@ module mod_lm_interface
     ! Reset also accumulation for deposition fluxes
     if ( ichem == 1 ) then
       !$acc kernels
-      lm_wetdepflx = d_zero
-      lm_drydepflx = d_zero
+      lm_wetdepflx(:,:,:) = d_zero
+      lm_drydepflx(:,:,:) = d_zero
       !$acc end kernels
     end if
 
@@ -1870,9 +1894,35 @@ module mod_lm_interface
     integer(ik4), parameter :: niter = 20
     real(rkx), dimension(jci1:jci2,ici1:ici2) :: mask
     real(rkx), parameter :: alpha = lrate*rgas/egrav
-    real(rkx) :: mval, mall, themin, themax
+    real(rkx) :: maxv, minv, mval, themin, themax
     real(rkx) :: tstar, hstar, raval
 
+    do concurrent ( j = jce1:jce2, i = ice1:ice2 )
+      slp(j,i) = lm%sfps(j,i)
+    end do
+#ifdef OPENACC
+    themin = huge(d_zero)
+    themax = -huge(d_zero)
+    !$acc parallel loop collapse(2) reduction(min:themin) reduction(max:themax)
+    do i = ice1, ice2
+      do j = jce1, jce2
+        themin = min(themin,slp(j,i))
+        themax = max(themax,slp(j,i))
+      end do
+    end do
+#else
+    themin = minval(slp(jce1:jce2,ice1:ice2))
+    themax = maxval(slp(jce1:jce2,ice1:ice2))
+#endif
+    call minall(themin,minv)
+    call maxall(themax,maxv)
+    mval = (d_half*(maxv-minv))
+    call exchange(slp,1,jce1,jce2,ice1,ice2)
+    do concurrent ( j = jci1:jci2, i = ici1:ici2 )
+      mask(j,i) = (slp(j,i-1)+slp(j,i+1) + &
+                   slp(j-1,i)+slp(j+1,i) - &
+                   4.0_rkx*slp(j,i))/mval
+    end do
     ! Follow Kallen 1996
     do concurrent ( j = jce1:jce2, i = ice1:ice2 )
       tstar = lm%tatm(j,i)
@@ -1883,53 +1933,40 @@ module mod_lm_interface
       end if
       hstar = lm%ht(j,i)/(rgas*tstar)
       raval = d_half*alpha*hstar
-      slp(j,i) = lm%sfps(j,i) * &
+      slp(j,i) = slp(j,i) * &
            exp(hstar*(1.0_rkx - raval + (raval*raval)/3.0_rkx))
     end do
-    ! Gauss Siedel Filtering
-    themin = minval(lm%sfps(jce1:jce2,ice1:ice2))
-    themax = maxval(lm%sfps(jce1:jce2,ice1:ice2))
-    mval = (d_half*(themax-themin))/real(nproc,rkx)
-    call sumall(mval,mall)
-    sfp(jce1:jce2,ice1:ice2) = lm%sfps(jce1:jce2,ice1:ice2)
-    call exchange(slp,1,jce1,jce2,ice1,ice2)
-    call exchange(sfp,1,jce1,jce2,ice1,ice2)
-    slp1 = slp
-    mask = d_zero
-    do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-      mask(j,i) = (sfp(j,i-1)+sfp(j,i+1) + &
-                   sfp(j-1,i)+sfp(j+1,i) - &
-                   4.0_rkx*sfp(j,i))/mall
-    end do
+    ! Jacobi Filtering
     do n = 1, niter
-      do i = ici1, ici2
-        do j = jci1, jci2
-          slp1(j,i) = d_rfour*(slp1(j,i-1)+slp(j,i+1) + &
-                               slp1(j-1,i)+slp(j+1,i)-mask(j,i))
-        end do
+      call exchange(slp,1,jce1,jce2,ice1,ice2)
+      do concurrent( j =jci1:jci2, i = ici1:ici2 )
+        slp1(j,i) = d_rfour*(slp(j,i-1)+slp(j,i+1) + &
+                             slp(j-1,i)+slp(j+1,i)-mask(j,i))
       end do
       if ( ma%has_bdyleft ) then
-        do i = ici1, ici2
+        do concurrent ( i = ici1:ici2 )
           slp1(jce1,i) = slp1(jci1,i)
         end do
       end if
       if ( ma%has_bdyright ) then
-        do i = ici1, ici2
+        do concurrent ( i = ici1:ici2 )
           slp1(jce2,i) = slp1(jci2,i)
         end do
       end if
       if ( ma%has_bdybottom ) then
-        do j = jce1, jce2
+        do concurrent ( j = jce1:jce2 )
           slp1(j,ice1) = slp1(j,ici1)
         end do
       end if
       if ( ma%has_bdytop ) then
-        do j = jce1, jce2
+        do concurrent ( j = jce1:jce2 )
           slp1(j,ice2) = slp1(j,ici2)
         end do
       end if
-      call exchange(slp1,1,jce1,jce2,ice1,ice2)
-      slp(:,:) = slp1
+      ! update
+      do concurrent( j =jce1:jce2, i = ice1:ice2 )
+        slp(j,i) = slp1(j,i)
+      end do
     end do
   end subroutine mslp
 
@@ -1951,7 +1988,7 @@ module mod_lm_interface
   end subroutine compute_maxgust
 
 #include <pfesat.inc>
-#include <pfwsat.inc>
+#include <pfqsat.inc>
 #include <pfesdt.inc>
 #include <evpt.inc>
 #include <wlh.inc>

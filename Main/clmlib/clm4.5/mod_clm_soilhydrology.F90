@@ -607,11 +607,12 @@ module mod_clm_soilhydrology
         qflx_infl(c) = qflx_in_soil(c) - qflx_infl_excess(c)
         qflx_in_h2osfc(c) =  qflx_in_h2osfc(c) + qflx_infl_excess(c)
 
+        frac_infclust = 0.0_rk8
+
         !5. surface runoff from h2osfc
         if ( h2osfcflag == 1 ) then
           ! calculate runoff from h2osfc
           if ( frac_h2osfc(c) <= pc ) then
-            frac_infclust = 0.0_rk8
             ! there is a potential conflict between frac_sno and frac_h2osfc
             ! calculate temporary surface water fraction to enable runoff
             ! when frac_sno is large
@@ -1241,6 +1242,20 @@ module mod_clm_soilhydrology
 
     do concurrent ( c = lbc:ubc )
       jtop(c) = 1
+    end do
+    do concurrent ( c = lbc:ubc, j = 1:nlevsoi+1 )
+      if ( abs(amx(c,j)) < 1.e-20_rk8 ) then
+        amx(c,j) = sign(1.0e-20_rk8,amx(c,j))
+      end if
+      if ( abs(bmx(c,j)) < 1.e-20_rk8 ) then
+        bmx(c,j) = sign(1.0e-20_rk8,bmx(c,j))
+      end if
+      if ( abs(cmx(c,j)) < 1.e-20_rk8 ) then
+        cmx(c,j) = sign(1.0e-20_rk8,cmx(c,j))
+      end if
+      if ( abs(rmx(c,j)) < 1.e-20_rk8 ) then
+        rmx(c,j) = sign(1.0e-20_rk8,rmx(c,j))
+      end if
     end do
     call Tridiagonal(lbc, ubc, 1, nlevsoi+1, jtop,      &
                      num_hydrologyc, filter_hydrologyc, &

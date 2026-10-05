@@ -43,10 +43,11 @@ module mod_atm_interface
   type(qendiag), public :: qdiag
   type(surfstate), public :: sfs
   type(slice), public :: atms
-  type(v3dbound), public :: xtb, xqb, xub, xvb, xppb, xwwb, xpaib, xthb
+  type(v3dbound), public :: dub, dvb
+  type(v3dbound), public :: xtb, xqb, xppb, xwwb, xpaib
   type(v3dbound), public :: xlb, xib
   type(v2dbound), public :: xpsb, xtsb
-  type(bound_area), public :: ba_cr, ba_dt, ba_ut, ba_vt
+  type(bound_area), public :: ba_cr, ba_dt, ba_ud, ba_vd
   type(reference_atmosphere), public :: atm0
   type(mass_divergence), public :: mdv
   type(nhboundhelp), public :: nhbh0, nhbh1
@@ -416,9 +417,13 @@ module mod_atm_interface
       jgbl1 = 2
       jgbl2 = ba%nspx-1
       igbt1 = iy-icy-ba%nspy+2
-      igbt2 = iy-icy-1
+      igbt2 = iy-1-icy
       jgbr1 = jx-jcx-ba%nspx+2
-      jgbr2 = jx-jcx-1
+      jgbr2 = jx-1-jcx
+      if ( ma%bandflag ) then
+        jgbl1 = 1
+        jgbr2 = jx-jcx
+      end if
       i1 = ide1
       i2 = ide2
       j1 = jde1
@@ -486,10 +491,10 @@ module mod_atm_interface
           end do
           ! West boundary
           do i = i1, i2
-            if ( i <= igbb1 .or. i >= igbt2 ) cycle
             do j = j1, j2
+              if ( ba%bnorth(j,i) .or. ba%bsouth(j,i) ) cycle
+              if ( i < igbb1 .or. i > igbt2 ) cycle
               if ( j >= jgbl1 .and. j <= jgbl2 ) then
-                if ( ba%bnorth(j,i) .or. ba%bsouth(j,i) ) cycle
                 ba%ibnd(j,i) = j-jgbl1+2
                 ba%bwest(j,i) = .true.
                 ba%nw = ba%nw+1
@@ -498,10 +503,10 @@ module mod_atm_interface
           end do
           ! East boundary
           do i = i1, i2
-            if ( i <= igbb1 .or. i >= igbt2 ) cycle
             do j = j1, j2
+              if ( ba%bnorth(j,i) .or. ba%bsouth(j,i) ) cycle
+              if ( i < igbb1 .or. i > igbt2 ) cycle
               if ( j >= jgbr1 .and. j <= jgbr2 ) then
-                if ( ba%bnorth(j,i) .or. ba%bsouth(j,i) ) cycle
                 ba%ibnd(j,i) = jgbr2-j+2
                 ba%beast(j,i) = .true.
                 ba%ne = ba%ne+1
@@ -545,13 +550,16 @@ module mod_atm_interface
       integer(ik4), intent(in) :: ke
       logical, intent(in) :: ldot
       if ( ldot ) then
-        call getmem(xb%b0,jde1ga,jde2ga,ide1ga,ide2ga,1,ke,'v3dbound:b0')
-        call getmem(xb%b1,jde1ga,jde2ga,ide1ga,ide2ga,1,ke,'v3dbound:b1')
-        call getmem(xb%bt,jde1ga,jde2ga,ide1ga,ide2ga,1,ke,'v3dbound:bt')
+        if ( idynamic == 3 ) then
+          call getmem(xb%b0,jde1gb,jde2gb,ide1gb,ide2gb,1,ke,'v3dbound:b0')
+          call getmem(xb%b1,jde1gb,jde2gb,ide1gb,ide2gb,1,ke,'v3dbound:b1')
+        else
+          call getmem(xb%b0,jde1ga,jde2ga,ide1ga,ide2ga,1,ke,'v3dbound:b0')
+          call getmem(xb%b1,jde1ga,jde2ga,ide1ga,ide2ga,1,ke,'v3dbound:b1')
+        end if
       else
         call getmem(xb%b0,jce1ga,jce2ga,ice1ga,ice2ga,1,ke,'v3dbound:b0')
         call getmem(xb%b1,jce1ga,jce2ga,ice1ga,ice2ga,1,ke,'v3dbound:b1')
-        call getmem(xb%bt,jce1ga,jce2ga,ice1ga,ice2ga,1,ke,'v3dbound:bt')
       end if
     end subroutine allocate_v3dbound
 
@@ -562,11 +570,9 @@ module mod_atm_interface
       if ( ldot ) then
         call getmem(xb%b0,jde1ga,jde2ga,ide1ga,ide2ga,'v2dbound:b0')
         call getmem(xb%b1,jde1ga,jde2ga,ide1ga,ide2ga,'v2dbound:b1')
-        call getmem(xb%bt,jde1ga,jde2ga,ide1ga,ide2ga,'v2dbound:bt')
       else
         call getmem(xb%b0,jce1ga,jce2ga,ice1ga,ice2ga,'v2dbound:b0')
         call getmem(xb%b1,jce1ga,jce2ga,ice1ga,ice2ga,'v2dbound:b1')
-        call getmem(xb%bt,jce1ga,jce2ga,ice1ga,ice2ga,'v2dbound:bt')
       end if
     end subroutine allocate_v2dbound
 
@@ -583,7 +589,7 @@ module mod_atm_interface
       call getmem(atm%vx,jce1ga,jce2ga,ice1gb,ice2gb,1,kz,'atmstate:vx')
 #endif
       call getmem(atm%tetav,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,'atmstate:tetav')
-      call getmem(atm%t,jce1,jce2,ice1,ice2,1,kz,'atmstate:t')
+      call getmem(atm%t,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,'atmstate:t')
       call getmem(atm%w,jce1,jce2,ice1,ice2,1,kzp1,'atmstate:w')
       call getmem(atm%pai,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,'atmstate:pai')
       call getmem(atm%qx,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,1,nqx,'atmstate:qx')
@@ -598,9 +604,8 @@ module mod_atm_interface
       call getmem(atm%qs,jce1,jce2,ice1,ice2,1,kz,'atmstate:qs')
 
       call getmem(atm%tten,jci1,jci2,ici1,ici2,1,kz,'atmstate:tten')
-      call getmem(atm%uten,jdi1,jdi2,ici1,ici2,1,kz,'atmstate:uten')
-      call getmem(atm%vten,jci1,jci2,idi1,idi2,1,kz,'atmstate:vten')
-      call getmem(atm%paiten,jci1,jci2,idi1,idi2,1,kz,'atmstate:paiten')
+      call getmem(atm%uten,jci1,jci2,ici1,ici2,1,kz,'atmstate:uten')
+      call getmem(atm%vten,jci1,jci2,ici1,ici2,1,kz,'atmstate:vten')
       call getmem(atm%qxten,jci1,jci2,ici1,ici2,1,kz,1,nqx,'atmstate:qxten')
       if ( ibltyp == 2 ) then
         call getmem(atm%tke,jce1,jce2,ice1,ice2,1,kzp1,'atmstate:tke')
@@ -613,6 +618,8 @@ module mod_atm_interface
                                  ici1,ici2,1,kz,1,ntr,'atmstate:chiten')
       end if
       call getmem(atm%fmz,jce1ga,jce2ga,ice1ga,ice2ga,1,kz,'atmstate:fmz')
+      call getmem(atm%rfmzu,jde1ga,jde2ga,ice1ga,ice2ga,1,kz,'atmstate:rfmzu')
+      call getmem(atm%rfmzv,jce1ga,jce2ga,ide1ga,ide2ga,1,kz,'atmstate:rfmzv')
       call getmem(atm%fmzf,jce1,jce2,ice1,ice2,1,kzp1,'atmstate:fmzf')
     end subroutine allocate_atmosphere
 
@@ -785,12 +792,16 @@ module mod_atm_interface
       implicit none
       type(tendiag), intent(inout) :: dia
       call getmem(dia%adh,jci1,jci2,ici1,ici2,1,kz,'tendiag:adh')
-      call getmem(dia%adv,jci1,jci2,ici1,ici2,1,kz,'tendiag:adv')
+      if ( idynamic /= 3 ) then
+        call getmem(dia%adv,jci1,jci2,ici1,ici2,1,kz,'tendiag:adv')
+        call getmem(dia%adi,jci1,jci2,ici1,ici2,1,kz,'tendiag:adi')
+        call getmem(dia%dif,jci1,jci2,ici1,ici2,1,kz,'tendiag:dif')
+      end if
+      if ( .not. all(icup == 0) ) then
+        call getmem(dia%con,jci1,jci2,ici1,ici2,1,kz,'tendiag:con')
+      end if
       call getmem(dia%tbl,jci1,jci2,ici1,ici2,1,kz,'tendiag:tbl')
-      call getmem(dia%con,jci1,jci2,ici1,ici2,1,kz,'tendiag:con')
       call getmem(dia%bdy,jci1,jci2,ici1,ici2,1,kz,'tendiag:bdy')
-      call getmem(dia%adi,jci1,jci2,ici1,ici2,1,kz,'tendiag:adi')
-      call getmem(dia%dif,jci1,jci2,ici1,ici2,1,kz,'tendiag:dif')
       call getmem(dia%rad,jci1,jci2,ici1,ici2,1,kz,'tendiag:rad')
       call getmem(dia%lsc,jci1,jci2,ici1,ici2,1,kz,'tendiag:lsc')
     end subroutine allocate_tendiag
@@ -799,13 +810,16 @@ module mod_atm_interface
       implicit none
       type(qendiag), intent(inout) :: dia
       call getmem(dia%adh,jci1,jci2,ici1,ici2,1,kz,'tendiag:adh')
-      call getmem(dia%adv,jci1,jci2,ici1,ici2,1,kz,'tendiag:adv')
+      if ( idynamic /= 3 ) then
+        call getmem(dia%adv,jci1,jci2,ici1,ici2,1,kz,'tendiag:adv')
+        call getmem(dia%adi,jci1,jci2,ici1,ici2,1,kz,'tendiag:adi')
+        call getmem(dia%dif,jci1,jci2,ici1,ici2,1,kz,'tendiag:dif')
+      end if
+      if ( .not. all(icup == 0) ) then
+        call getmem(dia%con,jci1,jci2,ici1,ici2,1,kz,'tendiag:con')
+      end if
       call getmem(dia%tbl,jci1,jci2,ici1,ici2,1,kz,'tendiag:tbl')
-      call getmem(dia%con,jci1,jci2,ici1,ici2,1,kz,'tendiag:con')
       call getmem(dia%bdy,jci1,jci2,ici1,ici2,1,kz,'tendiag:bdy')
-      call getmem(dia%adi,jci1,jci2,ici1,ici2,1,kz,'tendiag:adi')
-      call getmem(dia%dif,jci1,jci2,ici1,ici2,1,kz,'tendiag:dif')
-      call getmem(dia%rad,jci1,jci2,ici1,ici2,1,kz,'tendiag:rad')
       call getmem(dia%lsc,jci1,jci2,ici1,ici2,1,kz,'tendiag:lsc')
       if ( ichem == 1 .and. iaerosol == 1 .and. iindirect == 2 ) then
         call getmem(dia%qcl,jci1,jci2,ici1,ici2,1,kz,'tendiag:qcl')
@@ -827,9 +841,9 @@ module mod_atm_interface
       call getmem(dom%mask,jde1,jde2,ide1,ide2,'storage:mask')
       call getmem(dom%area,jde1,jde2,ide1,ide2,'storage:area')
       if ( idynamic == 3 ) then
-        call getmem(dom%msfx,jde1,jde2,ide1,ide2,'storage:msfx')
-        call getmem(dom%msfu,jde1ga,jde2ga,ide1,ide2,'storage:msfu')
-        call getmem(dom%msfv,jde1,jde2,ide1ga,ide2ga,'storage:msfv')
+        call getmem(dom%msfx,jde1ga,jde2ga,ide1ga,ide2ga,'storage:msfx')
+        call getmem(dom%msfu,jde1ga,jde2ga,ide1ga,ide2ga,'storage:msfu')
+        call getmem(dom%msfv,jde1ga,jde2ga,ide1ga,ide2ga,'storage:msfv')
         call getmem(dom%hx,jde1ga,jde2ga,ice1,ice2,'storage:hx')
         call getmem(dom%hy,jce1,jce2,ide1ga,ide2ga,'storage:hy')
         call getmem(dom%ulat,jde1,jde2,ide1,ide2,'storage:ulat')
@@ -838,6 +852,10 @@ module mod_atm_interface
         call getmem(dom%vlon,jde1,jde2,ide1,ide2,'storage:vlon')
         call getmem(dom%coriou,jde1,jde2,ice1,ice2,'storage:fu')
         call getmem(dom%coriov,jce1,jce2,ide1,ide2,'storage:fv')
+        call getmem(dom%htu,jde1gb,jde2gb,ide1gb,ide2gb,'storage:htu')
+        call getmem(dom%htv,jde1gb,jde2gb,ide1gb,ide2gb,'storage:htv')
+        call getmem(dom%rlat,idot1,idot2,'storage:rlat')
+        call getmem(dom%rlon,jdot1,jdot2,'storage:rlon')
       else
         call getmem(dom%msfx,jd1,jd2,id1,id2,'storage:msfx')
         call getmem(dom%msfd,jd1,jd2,id1,id2,'storage:msfd')
@@ -922,6 +940,7 @@ module mod_atm_interface
       end if
       call getmem(sfs%br,jci1,jci2,ici1,ici2,'surf:br')
       call getmem(sfs%q2m,jci1,jci2,ici1,ici2,'surf:q2m')
+      call getmem(sfs%t2m,jci1,jci2,ici1,ici2,'surf:t2m')
       call getmem(sfs%ustar,jci1,jci2,ici1,ici2,'surf:ustar')
       call getmem(sfs%w10m,jci1,jci2,ici1,ici2,'surf:w10m')
       call getmem(sfs%u10m,jci1,jci2,ici1,ici2,'surf:u10m')

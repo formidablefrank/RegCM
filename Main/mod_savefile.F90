@@ -31,6 +31,7 @@ module mod_savefile
   use mod_che_mppio
   use mod_massck
   use netcdf
+  use mpi_f08, only : mpi_comm, mpi_comm_self
 
   implicit none
 
@@ -111,6 +112,7 @@ module mod_savefile
   real(rkx), public, pointer, contiguous, dimension(:,:) :: tgbb_io => null( )
   real(rkx), public, pointer, contiguous, dimension(:,:) :: uvdrag_io => null( )
   real(rkx), public, pointer, contiguous, dimension(:,:) :: q2m_io => null( )
+  real(rkx), public, pointer, contiguous, dimension(:,:) :: t2m_io => null( )
   real(rkx), public, pointer, contiguous, dimension(:,:) :: u10m_io => null( )
   real(rkx), public, pointer, contiguous, dimension(:,:) :: v10m_io => null( )
   real(rkx), public, pointer, contiguous, dimension(:,:) :: w10m_io => null( )
@@ -270,6 +272,7 @@ module mod_savefile
       call getmem(tgbb_io,jci1,jci2,ici1,ici2,'tgbb_io')
       call getmem(uvdrag_io,jci1,jci2,ici1,ici2,'uvdrag_io')
       call getmem(q2m_io,jci1,jci2,ici1,ici2,'q2m_io')
+      call getmem(t2m_io,jci1,jci2,ici1,ici2,'t2m_io')
       call getmem(u10m_io,jci1,jci2,ici1,ici2,'u10m_io')
       call getmem(v10m_io,jci1,jci2,ici1,ici2,'v10m_io')
       call getmem(w10m_io,jci1,jci2,ici1,ici2,'w10m_io')
@@ -445,6 +448,7 @@ module mod_savefile
         call getmem(tgbb_io,jcross1,jcross2,icross1,icross2,'tgbb_io')
         call getmem(uvdrag_io,jcross1,jcross2,icross1,icross2,'uvdrag_io')
         call getmem(q2m_io,jcross1,jcross2,icross1,icross2,'q2m_io')
+        call getmem(t2m_io,jcross1,jcross2,icross1,icross2,'t2m_io')
         call getmem(u10m_io,jcross1,jcross2,icross1,icross2,'u10m_io')
         call getmem(v10m_io,jcross1,jcross2,icross1,icross2,'v10m_io')
         call getmem(w10m_io,jcross1,jcross2,icross1,icross2,'w10m_io')
@@ -661,6 +665,7 @@ module mod_savefile
     call mygetvar(ncid,'tgbb',tgbb_io)
     call mygetvar(ncid,'uvdrag',uvdrag_io)
     call mygetvar(ncid,'q2m',q2m_io)
+    call mygetvar(ncid,'t2m',t2m_io)
     call mygetvar(ncid,'u10m',u10m_io)
     call mygetvar(ncid,'v10m',v10m_io)
     call mygetvar(ncid,'w10m',w10m_io)
@@ -932,6 +937,7 @@ module mod_savefile
     call savedefvar(ncid,'tgbb',regcm_vartype,wrkdim,1,2,varids,ivcc)
     call savedefvar(ncid,'uvdrag',regcm_vartype,wrkdim,1,2,varids,ivcc)
     call savedefvar(ncid,'q2m',regcm_vartype,wrkdim,1,2,varids,ivcc)
+    call savedefvar(ncid,'t2m',regcm_vartype,wrkdim,1,2,varids,ivcc)
     call savedefvar(ncid,'u10m',regcm_vartype,wrkdim,1,2,varids,ivcc)
     call savedefvar(ncid,'v10m',regcm_vartype,wrkdim,1,2,varids,ivcc)
     call savedefvar(ncid,'w10m',regcm_vartype,wrkdim,1,2,varids,ivcc)
@@ -1169,6 +1175,7 @@ module mod_savefile
     call myputvar(ncid,'tgbb',tgbb_io,varids,ivcc)
     call myputvar(ncid,'uvdrag',uvdrag_io,varids,ivcc)
     call myputvar(ncid,'q2m',q2m_io,varids,ivcc)
+    call myputvar(ncid,'t2m',t2m_io,varids,ivcc)
     call myputvar(ncid,'u10m',u10m_io,varids,ivcc)
     call myputvar(ncid,'v10m',v10m_io,varids,ivcc)
     call myputvar(ncid,'w10m',w10m_io,varids,ivcc)
@@ -1385,7 +1392,7 @@ module mod_savefile
 
   subroutine myputvar2dd(ncid,str,var,ivar,iivar)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1416,7 +1423,7 @@ module mod_savefile
 
   subroutine mygetvar2dd(ncid,str,var,skippable)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1496,7 +1503,7 @@ module mod_savefile
 
   subroutine myputvar3dd4(ncid,str,var,ivar,iivar)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1530,7 +1537,7 @@ module mod_savefile
 
   subroutine myputvar3dd8(ncid,str,var,ivar,iivar)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1564,7 +1571,7 @@ module mod_savefile
 
   subroutine mygetvar3dd4(ncid,str,var)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1594,7 +1601,7 @@ module mod_savefile
 
   subroutine mygetvar3dd8(ncid,str,var)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1624,7 +1631,7 @@ module mod_savefile
 
   subroutine myputvar4dd8(ncid,str,var,ivar,iivar)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1659,7 +1666,7 @@ module mod_savefile
 
   subroutine myputvar4dd4(ncid,str,var,ivar,iivar)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1694,7 +1701,7 @@ module mod_savefile
 
   subroutine mygetvar4dd8(ncid,str,var)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1726,7 +1733,7 @@ module mod_savefile
 
   subroutine mygetvar4dd4(ncid,str,var)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1798,7 +1805,7 @@ module mod_savefile
 
   subroutine myputvar2di(ncid,str,var,ivar,iivar)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1829,7 +1836,7 @@ module mod_savefile
 
   subroutine mygetvar2di(ncid,str,var)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1857,7 +1864,7 @@ module mod_savefile
 
   subroutine myputvar3di(ncid,str,var,ivar,iivar)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1890,7 +1897,7 @@ module mod_savefile
 
   subroutine mygetvar3di(ncid,str,var)
 #ifdef PNETCDF
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
     use pnetcdf
 #else
     use netcdf
@@ -1921,7 +1928,7 @@ module mod_savefile
   subroutine saveopen(sname,ncid)
 #ifdef PNETCDF
     use pnetcdf
-    use mpi, only : mpi_comm_self
+    use mpi_f08, only : mpi_comm_self
 #else
     use netcdf
 #endif
@@ -1931,28 +1938,30 @@ module mod_savefile
     integer(ik4) :: imode
     character (len=11) :: ctemp
     integer(ik4) :: ical
-    type (rcm_time_and_date) :: idatex
+    type(rcm_time_and_date) :: idatex
+    type(mpi_comm) :: ccom
     real(rk8) :: rtmp
     imode = nf90_nowrite
     if ( do_parallel_save ) then
+      ccom = get_cartcomm( )
 #ifdef PNETCDF
-      ncstatus = nf90mpi_open(get_cartcomm( ),sname,imode, &
-                              ncout_mpi_info,ncid)
+      ncstatus = nf90mpi_open(ccom%mpi_val,sname,imode, &
+                              ncout_mpi_info%mpi_val,ncid)
 #else
 #ifdef NETCDF4_HDF5
       imode = ior(imode,nf90_share)
-      ncstatus = nf90_open(sname,imode,ncid,comm=get_cartcomm( ), &
-                           info=ncout_mpi_info)
+      ncstatus = nf90_open(sname,imode,ncid,comm=ccom%mpi_val, &
+                           info=ncout_mpi_info%mpi_val)
 #endif
 #ifdef PNETCDF_IN_NETCDF
-      ncstatus = nf90_open(sname,imode,ncid=ncid,comm=get_cartcomm( ), &
-                           info=ncout_mpi_info)
+      ncstatus = nf90_open(sname,imode,ncid=ncid,comm=ccom%mpi_val, &
+                           info=ncout_mpi_info%mpi_val)
 #endif
 #endif
     else
 #ifdef PNETCDF
-      ncstatus = nf90mpi_open(mpi_comm_self,sname,imode, &
-                              ncout_mpi_info,ncid)
+      ncstatus = nf90mpi_open(mpi_comm_self%mpi_val,sname,imode, &
+                              ncout_mpi_info%mpi_val,ncid)
 #else
       ncstatus = nf90_open(sname, imode, ncid)
 #endif
@@ -2030,7 +2039,7 @@ module mod_savefile
   subroutine savecreate(sname,ncid)
 #ifdef PNETCDF
     use pnetcdf
-    use mpi, only : mpi_comm_self
+    use mpi_f08, only : mpi_comm_self
 #else
     use netcdf
 #endif
@@ -2038,6 +2047,7 @@ module mod_savefile
     character(len=*), intent(in) :: sname
     integer(ik4), intent(out) :: ncid
     integer(ik4) :: imode, iofmod
+    type(mpi_comm) :: ccom
 #ifndef PNETCDF
 #ifdef NETCDF4_HDF5
     imode = ior(nf90_clobber, nf90_netcdf4)
@@ -2052,25 +2062,26 @@ module mod_savefile
     imode = ior(nf90_clobber, nf90_64bit_data)
 #endif
     if ( do_parallel_save ) then
+      ccom = get_cartcomm( )
 #ifdef PNETCDF
-      ncstatus = nf90mpi_create(get_cartcomm( ),sname,imode, &
-                                ncout_mpi_info,ncid)
+      ncstatus = nf90mpi_create(ccom%mpi_val,sname,imode, &
+                                ncout_mpi_info%mpi_val,ncid)
 #else
 #ifdef NETCDF4_HDF5
       imode = ior(imode,nf90_mpiio)
-      ncstatus = nf90_create(sname,imode,ncid,comm=get_cartcomm( ), &
-                             info=ncout_mpi_info)
+      ncstatus = nf90_create(sname,imode,ncid,comm=ccom%mpi_val, &
+                             info=ncout_mpi_info%mpi_val)
 #endif
 #ifdef PNETCDF_IN_NETCDF
       imode = ior(imode,nf90_mpiio)
       ncstatus = nf90_create_par(sname,imode, &
-                             get_cartcomm( ),ncout_mpi_info,ncid)
+                             ccom%mpi_val,ncout_mpi_info%mpi_val,ncid)
 #endif
 #endif
     else
 #ifdef PNETCDF
-      ncstatus = nf90mpi_create(mpi_comm_self,sname,imode, &
-                                ncout_mpi_info,ncid)
+      ncstatus = nf90mpi_create(mpi_comm_self%mpi_val,sname,imode, &
+                                ncout_mpi_info%mpi_val,ncid)
 #else
       ncstatus = nf90_create(sname, imode, ncid)
 #endif
@@ -2122,7 +2133,7 @@ module mod_savefile
 #endif
     call check_ok(__FILE__,__LINE__,'Cannot save solcon')
     if ( debug_level > 0 ) then
-#ifdef PNETCDF
+#ifdef dvPNETCDF
       ncstatus = nf90mpi_put_att(ncid,nf90_global,'dryini',real(dryini,rk8))
 #else
       ncstatus = nf90_put_att(ncid,nf90_global,'dryini',real(dryini,rk8))
@@ -2160,7 +2171,7 @@ module mod_savefile
   integer(ik4) function savedefdim(ncid,dname,dlen) result(dimid)
 #ifdef PNETCDF
     use pnetcdf
-    use mpi, only : mpi_offset_kind
+    use mpi_f08, only : mpi_offset_kind
 #else
     use netcdf
 #endif

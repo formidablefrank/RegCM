@@ -48,9 +48,12 @@ module mod_micro_interface
   type(mod_2_micro) :: mo2mc
   type(micro_2_mod) :: mc2mo
 
-  real(rkx), pointer, contiguous, dimension(:,:) :: rh0 => null( )
-  real(rkx), pointer, contiguous, dimension(:,:) :: qtcrit => null( )
   ! rh0adj - Adjusted relative humidity threshold
+  real(rkx), pointer, contiguous, dimension(:,:) :: rh0 => null( )
+  real(rkx), pointer, contiguous, dimension(:,:,:) :: rhcrit => null( )
+#ifdef OPENACC
+  attributes(managed) :: rhcrit
+#endif
   real(rkx), pointer, contiguous, dimension(:,:,:) :: totc => null( )
   real(rkx), pointer, contiguous, dimension(:,:,:) :: rh0adj => null( )
 
@@ -60,8 +63,6 @@ module mod_micro_interface
   real(rkx), parameter :: rchi = 1.0_rkx/xchi
 
   logical, parameter :: do_cfscaling = .true.
-  real(rkx), parameter :: qccrit_lnd = 1.0e-9_rkx
-  real(rkx), parameter :: qccrit_oce = 5.0e-9_rkx
 
   public :: qck1, cgul, rh0, cevap, xcevap, caccr
 
@@ -122,7 +123,9 @@ module mod_micro_interface
       call allocate_mod_wdm7
     end if
     call getmem(rh0,jci1,jci2,ici1,ici2,'micro:rh0')
-    call getmem(qtcrit,jci1,jci2,ici1,ici2,'micro:qtcrit')
+    if ( icldfrac == 0 ) then
+      call getmem(rhcrit,jci1,jci2,ici1,ici2,1,kz,'micro:rhcrit')
+    end if
     call getmem(totc,jci1,jci2,ici1,ici2,1,kz,'micro:totc')
     do i = 1, nchi
       cf = real(i-1,rkx)*rchi
@@ -239,41 +242,41 @@ module mod_micro_interface
     implicit none
     real(rkx), pointer, contiguous, &
       dimension(:,:,:), intent(inout) :: cldlwc, cldfra
+    real(rkx) :: w1, w2, liq, ice
     integer(ik4) :: i, j, k
-    real(rkx) :: ls_exlwc, conv_exlwc, exlwc
     integer(ik4) :: ichi
 
     if ( ipptls > 1 ) then
       if ( icldfrac == 3 ) then
         do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          totc(j,i,k) = mo2mc%qcn(j,i,k) + mo2mc%qin(j,i,k) + &
-                        mo2mc%qrn(j,i,k) + mo2mc%qsn(j,i,k)
+          liq = mo2mc%qcn(j,i,k)
+          ice = mo2mc%qin(j,i,k)
+          if ( liq < 2.0e-5_rkx ) liq = 0.0_rkx
+          if ( ice < 2.0e-7_rkx ) ice = 0.0_rkx
+          totc(j,i,k) = liq + ice + mo2mc%qrn(j,i,k) + mo2mc%qsn(j,i,k)
         end do
       else
         do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-          totc(j,i,k) = mo2mc%qcn(j,i,k) + mo2mc%qin(j,i,k)
+          liq = mo2mc%qcn(j,i,k)
+          ice = mo2mc%qin(j,i,k)
+          if ( liq < 2.0e-5_rkx ) liq = 0.0_rkx
+          if ( ice < 2.0e-7_rkx ) ice = 0.0_rkx
+          totc(j,i,k) = liq + ice
         end do
       end if
     else
       do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
         totc(j,i,k) = mo2mc%qcn(j,i,k)
+        if ( totc(j,i,k) < 2.0e-5_rkx ) totc(j,i,k) = 0.0_rkx
       end do
     end if
-    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      totc(j,i,k) = totc(j,i,k)/(d_one+totc(j,i,k))
-    end do
-
-    do concurrent ( j = jci1:jci2, i = ici1:ici2 )
-      qtcrit(j,i) = mo2mc%ldmsk(j,i)*qccrit_lnd - &
-                   (mo2mc%ldmsk(j,i)-1)*qccrit_oce
-    end do
 
     select case ( icldfrac )
       case (0)
         call subex_cldfrac(mo2mc%t,mo2mc%phs,mo2mc%qvn, &
-                           totc,mo2mc%rh,tc0,rh0,qtcrit,mc2mo%fcc)
+                           mo2mc%rh,tc0,rh0,rhcrit,mc2mo%fcc)
       case (1)
-        call xuran_cldfrac(totc,mo2mc%qs,mo2mc%rh,qtcrit,mc2mo%fcc)
+        call xuran_cldfrac(totc,mo2mc%qs,mo2mc%rh,mc2mo%fcc)
       case (2)
         call thomp_cldfrac(mo2mc%phs,mo2mc%t,mo2mc%qvn,totc, &
                            mo2mc%qsn,mo2mc%qin,mo2mc%ldmsk,  &
@@ -281,14 +284,11 @@ module mod_micro_interface
       case (3)
         call gulisa_cldfrac(totc,mo2mc%z,mc2mo%fcc)
       case (4)
-        call texeira_cldfrac(totc,mo2mc%qs,mo2mc%rh,rh0, &
-                             qtcrit,mc2mo%fcc)
+        call texeira_cldfrac(totc,mo2mc%qs,mo2mc%rh,rh0,mc2mo%fcc)
       case (5)
-        call tompkins_cldfrac(mo2mc%rh,totc,mo2mc%phs,mo2mc%ps2, &
-                              qtcrit,mc2mo%fcc)
+        call tompkins_cldfrac(mo2mc%rh,totc,mo2mc%phs,mo2mc%ps2,mc2mo%fcc)
       case (6)
-        call echam5_cldfrac(totc,mo2mc%rh,mo2mc%phs,mo2mc%ps2, &
-                            qtcrit,mc2mo%fcc)
+        call echam5_cldfrac(totc,mo2mc%rh,mo2mc%phs,mo2mc%ps2,mc2mo%fcc)
       case (7)
         do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
           if ( totc(j,i,k) * mo2mc%delz(j,i,k) > 1.0e-2_rkx ) then
@@ -311,6 +311,12 @@ module mod_micro_interface
       end do
     end if
 
+    do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
+      ! Transform in g/m^3
+      ! kg gq / kg dry air * kg dry air / m3 * 1000 = g qc / m3
+      totc(j,i,k) = totc(j,i,k) * 1000.0_rkx * mo2mc%rho(j,i,k)
+    end do
+
     !------------------------------------------
     ! 1a. Determine Marine stratocumulus clouds
     !------------------------------------------
@@ -331,7 +337,7 @@ module mod_micro_interface
     end if
 
     do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
-      mc2mo%fcc(j,i,k) = min(max(mc2mo%fcc(j,i,k),d_zero),d_one)
+      mc2mo%fcc(j,i,k) = min(max(mc2mo%fcc(j,i,k),d_zero),cftotmax)
     end do
 
     !-----------------------------------------------------------------
@@ -349,7 +355,7 @@ module mod_micro_interface
       do j = jci1, jci2
 #endif
         ! get overlap of clouds
-        cldfra(j,i,k) = rov2(cldfra(j,i,k),mc2mo%fcc(j,i,k))
+        cldfra(j,i,k) = max(cldfra(j,i,k),mc2mo%fcc(j,i,k))
         if ( cldfra(j,i,k) > lowcld ) then
           ! Cloud Water Volume
           ! Apply the parameterisation based on temperature to the
@@ -375,26 +381,32 @@ module mod_micro_interface
         do j = jci1, jci2
 #endif
           ! Cloud Water Volume
-          ! kg gq / kg dry air * kg dry air / m3 * 1000 = g qc / m3
-          ls_exlwc = (totc(j,i,k)*d_1000)*mo2mc%rho(j,i,k)
-          conv_exlwc = clwfromt(mo2mc%t(j,i,k))
-          exlwc = conv_exlwc*cldfra(j,i,k) + ls_exlwc
           ! get overlap of clouds
-          cldfra(j,i,k) = rov2(cldfra(j,i,k),mc2mo%fcc(j,i,k))
           if ( cldfra(j,i,k) > lowcld ) then
-            ! NOTE : IN CLOUD LWC IS NEEDED IN THE RADIATION !!!
-            exlwc = exlwc/cldfra(j,i,k)
-            ! Scaling for CF
-            ! Implements CF scaling as in Liang GRL 32, 2005
-            ! doi: 10.1029/2004GL022301
-            if ( do_cfscaling ) then
-              ichi = int(cldfra(j,i,k)*xchi)
-              exlwc = exlwc * chis(ichi)
+            if ( mc2mo%fcc(j,i,k) > lowcld ) then
+              cldfra(j,i,k) = max(mc2mo%fcc(j,i,k),cldfra(j,i,k))
+              w2 = mc2mo%fcc(j,i,k) / cldfra(j,i,k)
+              w1 = 1.0_rkx-w2
+              cldlwc(j,i,k) = w1 * totc(j,i,k)/cldfra(j,i,k) + &
+                              w2 * clwfromt(mo2mc%t(j,i,k))
+            else
+              cldlwc(j,i,k) = clwfromt(mo2mc%t(j,i,k))
             end if
-            cldlwc(j,i,k) = exlwc
           else
-            cldfra(j,i,k) = d_zero
-            cldlwc(j,i,k) = d_zero
+            if ( mc2mo%fcc(j,i,k) > lowcld ) then
+              cldfra(j,i,k) = mc2mo%fcc(j,i,k)
+              cldlwc(j,i,k) = totc(j,i,k)/mc2mo%fcc(j,i,k)
+            else
+              cldfra(j,i,k) = 0.0_rkx
+              cldlwc(j,i,k) = 0.0_rkx
+            end if
+          end if
+          ! Scaling for CF
+          ! Implements CF scaling as in Liang GRL 32, 2005
+          ! doi: 10.1029/2004GL022301
+          if ( cldlwc(j,i,k) > 0.0_rkx .and. do_cfscaling ) then
+            ichi = int(cldfra(j,i,k)*xchi)
+            cldlwc(j,i,k) = cldlwc(j,i,k) * chis(ichi)
           end if
 #ifndef STDPAR_FIXED
         end do
@@ -404,20 +416,18 @@ module mod_micro_interface
       else
         do concurrent ( j = jci1:jci2, i = ici1:ici2, k = 1:kz )
           ! Cloud Water Volume
-          cldfra(j,i,k) = min(max(mc2mo%fcc(j,i,k),d_zero),d_one)
+          cldfra(j,i,k) = mc2mo%fcc(j,i,k)
           ! kg gq / kg dry air * kg dry air / m3 * 1000 = g qc / m3
           if ( cldfra(j,i,k) > lowcld ) then
-            exlwc = (totc(j,i,k)*d_1000)*mo2mc%rho(j,i,k)
             ! NOTE : IN CLOUD HERE IS NEEDED !!!
-            exlwc = exlwc/cldfra(j,i,k)
+            cldlwc(j,i,k) = totc(j,i,k)/cldfra(j,i,k)
             ! Scaling for CF
             ! Implements CF scaling as in Liang GRL 32, 2005
             ! doi: 10.1029/2004GL022301
             if ( do_cfscaling ) then
               ichi = int(cldfra(j,i,k)*xchi)
-              exlwc = exlwc * chis(ichi)
+              cldlwc(j,i,k) = cldlwc(j,i,k) * chis(ichi)
             end if
-            cldlwc(j,i,k) = exlwc
           else
             cldfra(j,i,k) = d_zero
             cldlwc(j,i,k) = d_zero
@@ -431,56 +441,6 @@ module mod_micro_interface
 #include <clwfromt.inc>
 
   end subroutine cldfrac
-
-  pure real(rkx) function max_overlap(a)
-    implicit none
-    real(rkx), dimension(:), intent(in) :: a
-    max_overlap = maxval(a)
-  end function max_overlap
-
-  pure real(rkx) function min_overlap(a)
-    implicit none
-    real(rkx), dimension(:), intent(in) :: a
-    min_overlap = minval(a)
-  end function min_overlap
-
-  pure real(rkx) function mean_overlap(a)
-    implicit none
-    real(rkx), dimension(:), intent(in) :: a
-    mean_overlap = sum(a)/size(a)
-  end function mean_overlap
-
-  pure real(rkx) function random_overlap(a)
-    implicit none
-    real(rkx), dimension(:), intent(in) :: a
-    real(rkx) :: fac
-    integer :: i
-    fac = d_one
-    do i = 1, size(a)
-      fac = fac * (d_one-max(min(a(i),d_one),d_zero))
-    end do
-    random_overlap = d_one - fac
-  end function random_overlap
-
-  pure real(rkx) function max_random_overlap(a)
-    !$acc routine seq
-    implicit none
-    real(rkx), dimension(:), intent(in) :: a
-    real(rkx) :: fac
-    integer :: i
-    fac = d_one - a(1)
-    do i = 2, size(a)
-      fac = fac * (d_one-max(a(i-1),a(i)))/(d_one-a(i-1))
-    end do
-    max_random_overlap = d_one - fac
-  end function max_random_overlap
-
-  elemental real(rkx) function rov2(a,b)
-    !$acc routine seq
-    implicit none
-    real(rkx), intent(in) :: a, b
-    rov2 = max_random_overlap([a,b])
-  end function rov2
   !
   !cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
   !                                                                 c
@@ -566,7 +526,7 @@ module mod_micro_interface
       else if ( rhc > 0.99999_rkx ) then
         dqv = conf * (qvcs - qvs)      ! High cloud cover
       else
-        fccc = d_one-sqrt((d_one-rhc)/(d_one-rh0adj(j,i,k)))
+        fccc = d_one-sqrt((rhmax-rhc)/(rhmax-rh0adj(j,i,k)))
         fccc = min(max(fccc,d_zero),d_one)
         ! qv diff between predicted qv_c
         dqv = conf * fccc * (qvc_cld - qvs)

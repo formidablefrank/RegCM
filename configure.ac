@@ -583,6 +583,10 @@ if test -z "$COMPILER_GNU_TRUE"; then
     FCFLAGS="$FCFLAGS -march=nehalem"
     AC_SUBST(FCFLAGS)
   fi
+  if eval "test x"$USECLM" = x1"; then
+    FCFLAGS="$FCFLAGS -fallow-invalid-boz"
+    AC_SUBST(FCFLAGS)
+  fi
 fi
 if test -z "$COMPILER_NAG_TRUE"; then
   FCFLAGS="$FCFLAGS -convert=big-endian -pic -f2018"
@@ -724,6 +728,9 @@ if eval "test x$DEBUG = x1"; then
             -Wintrinsic-shadow -fcheck=array-temps,bounds,do,mem,recursion"
             # -ffpe-trap=zero,invalid,overflow,underflow
     fi
+    if eval "test x"$USECLM" = x1"; then
+      FCFLAGS="$FCFLAGS -fallow-invalid-boz"
+    fi
     NOOPTFC="$FCFLAGS"
     AC_SUBST(FCFLAGS)
     AC_SUBST(NOOPTFC)
@@ -853,39 +860,30 @@ fi
 
 if test -z "$COMPILER_PGI_TRUE"; then
   if eval "test x"$USE_OPENACC" = x1"; then
-    FCFLAGS="$FCFLAGS -acc=gpu -gpu=$PGI_GPU_ARCH,lineinfo -Minfo=accel"
-    NOOPTFC="$NOOPTFC -acc=gpu -gpu=$PGI_GPU_ARCH,lineinfo -Minfo=accel"
-    LDFLAGS="$LDFLAGS -traceback -cudalib=nvtx,cusparse"
+    FCFLAGS="$FCFLAGS -acc=gpu -cuda -gpu=$PGI_GPU_ARCH,lineinfo -Minfo=accel"
+    NOOPTFC="$NOOPTFC -acc=gpu -cuda -gpu=$PGI_GPU_ARCH,lineinfo -Minfo=accel"
+    LDFLAGS="$LDFLAGS -traceback -cudalib=nvtx,cusparse,curand"
   fi
   if eval "test x"$USE_OPENACC" = x2"; then
-    FCFLAGS="$NOOPTFC -acc=gpu \
+    FCFLAGS="$NOOPTFC -acc=gpu -cuda \
         -gpu="${PGI_GPU_ARCH}",autocompare -Minfo=accel"
-    NOOPTFC="$NOOPTFC -acc=gpu \
+    NOOPTFC="$NOOPTFC -acc=gpu -cuda \
         -gpu="${PGI_GPU_ARCH}",autocompare -Minfo=accel"
-    LDFLAGS="$LDFLAGS -traceback -cudalib=nvtx,cusparse"
+    LDFLAGS="$LDFLAGS -traceback -cudalib=nvtx,cusparse,curand"
   fi
   if eval "test x"$USE_OPENACC" = x3"; then
-    FCFLAGS="$FCFLAGS -acc=gpu \
+    FCFLAGS="$FCFLAGS -acc=gpu -cuda \
         -gpu=$PGI_GPU_ARCH,lineinfo,mem:managed -Minfo=accel"
-    NOOPTFC="$NOOPTFC -acc=gpu \
+    NOOPTFC="$NOOPTFC -acc=gpu -cuda \
         -gpu=$PGI_GPU_ARCH,lineinfo,mem:managed -Minfo=accel"
-    LDFLAGS="$LDFLAGS -traceback -cudalib=nvtx,cusparse"
+    LDFLAGS="$LDFLAGS -traceback -cudalib=nvtx,cusparse,curand"
   fi
   if eval "test x"$USE_OPENACC" = x4"; then
-    # mem:managed: mem:unified was tried first (theory: managed memory's
-    # multi-process/UCX sync quirks caused a segfault in rrtmg_sw_spcvmc)
-    # but this platform's A100/driver pairing does not support true CUDA
-    # Unified Memory at all ("Accelerator Fatal Error: The application
-    # was compiled with -gpu=unified, but this platform does not support
-    # Unified Memory" -- immediate hard failure, not a runtime bug).
-    # mem:managed is the only mode that runs real physics at all here
-    # (confirmed: 2 output timesteps written before the rank-3 segfault),
-    # even though that segfault is not yet resolved -- see deferred-work.md.
-    FCFLAGS="$FCFLAGS -stdpar=gpu \
-        -gpu=$PGI_GPU_ARCH,lineinfo,mem:managed -Minfo=accel"
-    NOOPTFC="$NOOPTFC -stdpar=gpu \
-        -gpu=$PGI_GPU_ARCH,lineinfo,mem:managed -Minfo=accel"
-    LDFLAGS="$LDFLAGS -traceback -cudalib=nvtx,cusparse"
+    FCFLAGS="$FCFLAGS -stdpar=gpu -cuda \
+        -gpu=$PGI_GPU_ARCH,lineinfo,mem:unified -Minfo=accel"
+    NOOPTFC="$NOOPTFC -stdpar=gpu -cuda \
+        -gpu=$PGI_GPU_ARCH,lineinfo,mem:unified -Minfo=accel"
+    LDFLAGS="$LDFLAGS -traceback -cudalib=nvtx,cusparse,curand"
   fi
   AC_SUBST(FCFLAGS)
   AC_SUBST(NOOPTFC)
@@ -996,7 +994,8 @@ AC_SUBST(SYSLIBS)
 AC_CONFIG_HEADERS([config.h])
 AC_CONFIG_FILES([Makefile external/Makefile Share/Makefile PreProc/Makefile \
                  PreProc/Terrain/Makefile PreProc/ICBC/cmip6/Makefile \
-                 PreProc/ICBC/Makefile PreProc/CH_EMISSIONS/Makefile \
+                 PreProc/ICBC/cmip7/Makefile PreProc/ICBC/Makefile \
+                 PreProc/CH_EMISSIONS/Makefile \
                  PreProc/CH_EMISSIONS/interpolation/Makefile \
                  PreProc/CH_EMISSIONS/interpolation/tools/Makefile \
                  PreProc/CH_EMISSIONS/interpolation/tools/REGCM_grid/Makefile \
