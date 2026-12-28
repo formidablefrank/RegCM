@@ -3369,9 +3369,10 @@ module mod_clm_urban
 
     ! Compute fluxes - Follows CLM approach for bare soils (Oleson et al 2004)
     !TODO: This loop fails to run on CC100 "Blackwell" system (compiled for CC100 with SDK 25.7)
-#if 1
+#ifdef STDPAR_FIXED
     do concurrent ( fl = 1:num_urbanl )
 #else
+    !$acc parallel loop gang vector
     do fl = 1, num_urbanl
 #endif
       l = filter_urbanl(fl)
@@ -3973,7 +3974,12 @@ module mod_clm_urban
       end if
     end do
 
+#ifdef STDPAR
+    do concurrent ( f = 1:num_urbanp ) &
+        local(e_ref2m,de2mdT,qsat_ref2m,dqsat2mdT)
+#else
     do concurrent ( f = 1:num_urbanp )
+#endif
       p = filter_urbanp(f)
       c = pcolumn(p)
       g = pgridcell(p)

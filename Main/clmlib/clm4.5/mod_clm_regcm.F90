@@ -1037,7 +1037,9 @@ module mod_clm_regcm
           write (stderr, *) nf90_strerror(istatus)
           call fatal(__FILE__,__LINE__,'ERROR SEARCH VAR LAT IN CRU DATASET')
         end if
+        call regcm_iotimer_aux_start( )
         istatus = nf90_get_var(ncid,ivar,glat)
+        call regcm_iotimer_clm_read_stop( )
         if ( istatus /= nf90_noerr ) then
           write (stderr, *) nf90_strerror(istatus)
           call fatal(__FILE__,__LINE__,'ERROR READ VAR LAT FROM CRU DATASET')
@@ -1047,7 +1049,9 @@ module mod_clm_regcm
           write (stderr, *) nf90_strerror(istatus)
           call fatal(__FILE__,__LINE__,'ERROR SEARCH VAR LON IN CRU DATASET')
         end if
+        call regcm_iotimer_aux_start( )
         istatus = nf90_get_var(ncid,ivar,glon)
+        call regcm_iotimer_clm_read_stop( )
         if ( istatus /= nf90_noerr ) then
           write (stderr, *) nf90_strerror(istatus)
           call fatal(__FILE__,__LINE__,'ERROR READ VAR LON FROM CRU DATASET')
@@ -1071,7 +1075,9 @@ module mod_clm_regcm
           iym1 = iy - 1
         end if
         istart(3) = imm1
+        call regcm_iotimer_aux_start( )
         istatus = nf90_get_var(ncid,ivar,crupre,istart,icount)
+        call regcm_iotimer_clm_read_stop( )
         if ( istatus /= nf90_noerr ) then
           write (stderr, *) nf90_strerror(istatus)
           call fatal(__FILE__,__LINE__,'ERROR READ VAR PRE FROM CRU DATASET')
@@ -1081,7 +1087,9 @@ module mod_clm_regcm
         rcp = rcp / real(ndm,rkx)
         call grid_distribute(rcp,acp0,jci1,jci2,ici1,ici2)
         istart(3) = im
+        call regcm_iotimer_aux_start( )
         istatus = nf90_get_var(ncid,ivar,crupre,istart,icount)
+        call regcm_iotimer_clm_read_stop( )
         if ( istatus /= nf90_noerr ) then
           write (stderr, *) nf90_strerror(istatus)
           call fatal(__FILE__,__LINE__,'ERROR READ VAR PRE FROM CRU DATASET')
@@ -1097,7 +1105,9 @@ module mod_clm_regcm
           imp1 = 1
         end if
         istart(3) = imp1
+        call regcm_iotimer_aux_start( )
         istatus = nf90_get_var(ncid,ivar,crupre,istart,icount)
+        call regcm_iotimer_clm_read_stop( )
         if ( istatus /= nf90_noerr ) then
           write (stderr, *) nf90_strerror(istatus)
           call fatal(__FILE__,__LINE__,'ERROR READ VAR PRE FROM CRU DATASET')
@@ -1119,7 +1129,9 @@ module mod_clm_regcm
           iyp1 = iy + 1
         end if
         istart(3) = imp1
+        call regcm_iotimer_aux_start( )
         istatus = nf90_get_var(ncid,ivar,crupre,istart,icount)
+        call regcm_iotimer_clm_read_stop( )
         if ( istatus /= nf90_noerr ) then
           write (stderr, *) nf90_strerror(istatus)
           call fatal(__FILE__,__LINE__,'ERROR READ VAR PRE FROM CRU DATASET')

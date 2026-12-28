@@ -2174,7 +2174,9 @@ module mod_ipcc_scenario
       istart(2) = irec
       icount(1) = nlat
       icount(2) = 1
+      call regcm_iotimer_aux_start( )
       ierr = nf90_get_var(ncid,varid,ghgmf%gmf(:,i),istart,icount)
+      call regcm_iotimer_radclim_read_stop( )
       if ( ierr /= nf90_noerr ) then
         write (stderr, *) nf90_strerror(ierr), trim(filename)
         call fatal(__FILE__,__LINE__,'READ VARIABLE '//var_name(i)//' ERROR')

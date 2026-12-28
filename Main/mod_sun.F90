@@ -444,7 +444,9 @@ module mod_sun
       call fatal(__FILE__,__LINE__,'VARIABLE TSI NOT FOUND')
     end if
     call getmem(heppatsi,1,ntime,'sun: heppatsi')
+    call regcm_iotimer_aux_start( )
     iret = nf90_get_var(ncid,ivar,heppatsi)
+    call regcm_iotimer_radclim_read_stop( )
     if ( iret /= nf90_noerr ) then
       write (stderr, *) trim(heppafile), ': ', nf90_strerror(iret)
       call fatal(__FILE__,__LINE__,'CANNOT READ VARIABLE TSI')

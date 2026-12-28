@@ -13,6 +13,27 @@
 !
 !::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
+! Read timer for mod_nchelper (added 2026-12-03): running total of the time
+! inside the nf90_get_var calls of mod_nchelper's read helpers. Callers time
+! a read by the difference of regcm_nchelper_get_total() before and after.
+! It is reached through the external routines at the end of this file, so
+! mod_nchelper's compiled interface (.mod) stays as before (see mod_iotimers
+! in mod_async_netcdf.F90). system_clock, not mpi_wtime: this file is also
+! built into the serial pre-processors. The timed calls run on one thread.
+module mod_nchelper_timer
+
+  use mod_intkinds
+  use mod_realkinds
+
+  implicit none
+
+  public
+
+  real(rk8), save :: nchelper_get_walltime = 0.0_rk8
+  integer(ik8), save :: nchelper_get_t0 = 0
+
+end module mod_nchelper_timer
+
 module mod_nchelper
 
   use netcdf
@@ -574,7 +595,9 @@ module mod_nchelper
     incstat = nf90_inq_varid(ncid, vnam, ivarid)
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error search '//vnam)
+    call regcm_nchelper_get_start( )
     incstat = nf90_get_var(ncid, ivarid, values)
+    call regcm_nchelper_get_stop( )
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error read '//vnam)
   end subroutine read_var1d_static_text
@@ -598,7 +621,9 @@ module mod_nchelper
     end if
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error search '//vnam)
+    call regcm_nchelper_get_start( )
     incstat = nf90_get_var(ncid, ivarid, values)
+    call regcm_nchelper_get_stop( )
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error read '//vnam)
   end subroutine read_var1d_static_single
@@ -622,7 +647,9 @@ module mod_nchelper
     end if
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error search '//vnam)
+    call regcm_nchelper_get_start( )
     incstat = nf90_get_var(ncid, ivarid, values)
+    call regcm_nchelper_get_stop( )
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error read '//vnam)
   end subroutine read_var1d_static_double
@@ -646,7 +673,9 @@ module mod_nchelper
     end if
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error search '//vnam)
+    call regcm_nchelper_get_start( )
     incstat = nf90_get_var(ncid, ivarid, values)
+    call regcm_nchelper_get_stop( )
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error read '//vnam)
   end subroutine read_var1d_static_integer
@@ -671,7 +700,9 @@ module mod_nchelper
     end if
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error search '//vnam)
+    call regcm_nchelper_get_start( )
     incstat = nf90_get_var(ncid, ivarid, values)
+    call regcm_nchelper_get_stop( )
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error read '//vnam)
   end subroutine read_var1d_static_double_fix
@@ -696,7 +727,9 @@ module mod_nchelper
     end if
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error search '//vnam)
+    call regcm_nchelper_get_start( )
     incstat = nf90_get_var(ncid, ivarid, values)
+    call regcm_nchelper_get_stop( )
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error read '//vnam)
   end subroutine read_var1d_static_single_fix
@@ -721,7 +754,9 @@ module mod_nchelper
     end if
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error search '//vnam)
+    call regcm_nchelper_get_start( )
     incstat = nf90_get_var(ncid, ivarid, values)
+    call regcm_nchelper_get_stop( )
     call checkncerr(incstat,__FILE__,__LINE__, &
                     'Error read '//vnam)
   end subroutine read_var1d_static_integer_fix
@@ -749,11 +784,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -782,11 +821,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -815,11 +858,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -850,11 +897,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -885,11 +936,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -920,11 +975,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -953,11 +1012,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -986,11 +1049,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -1019,11 +1086,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -1054,11 +1125,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -1089,11 +1164,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -1124,11 +1203,15 @@ module mod_nchelper
                       'Error search '//vnam)
     end if
     if ( present(istart) .and. present(icount) ) then
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values, istart, icount)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     else
+      call regcm_nchelper_get_start( )
       incstat = nf90_get_var(ncid, ivarid, values)
+      call regcm_nchelper_get_stop( )
       call checkncerr(incstat,__FILE__,__LINE__, &
                       'Error read '//vnam)
     end if
@@ -1531,3 +1614,26 @@ module mod_nchelper
 !
 end module mod_nchelper
 ! vim: tabstop=8 expandtab shiftwidth=2 softtabstop=2
+!
+! External routines for mod_nchelper_timer (see the top of this file).
+!
+subroutine regcm_nchelper_get_start( )
+  use mod_nchelper_timer
+  implicit none
+  call system_clock(nchelper_get_t0)
+end subroutine regcm_nchelper_get_start
+
+subroutine regcm_nchelper_get_stop( )
+  use mod_nchelper_timer
+  implicit none
+  integer(ik8) :: t1, rate
+  call system_clock(t1,rate)
+  nchelper_get_walltime = nchelper_get_walltime + &
+    real(t1-nchelper_get_t0,rk8)/real(rate,rk8)
+end subroutine regcm_nchelper_get_stop
+
+real(rk8) function regcm_nchelper_get_total( )
+  use mod_nchelper_timer
+  implicit none
+  regcm_nchelper_get_total = nchelper_get_walltime
+end function regcm_nchelper_get_total

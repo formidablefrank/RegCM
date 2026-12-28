@@ -219,29 +219,53 @@ module mod_runparams
   logical, public :: ifrest, doing_restart, lsync, chechgact
 
   ! Wall-clock time (seconds, mpi_wtime), accumulated separately per phase,
-  ! spent only in I/O-performing calls -- not the whole init/run phase.
-  ! init_io_read_walltime : init_bdy (fresh-run ICBC read) + read_savefile
-  !                         (restart read), whichever path runs
-  ! init_io_write_walltime: actual output-file writes (outstream_writevar,
-  !                         i.e. the nf90_put_var/nf90mpi_put_var_all/
-  !                         async_netcdf_put_var call itself) made during
+  ! spent only in the library calls that move data to/from the output and
+  ! input files -- not the whole init/run phase, and not the local
+  ! pack/unpack work around those calls.
+  ! init_io_read_walltime : nf90_get_var calls made by init_bdy (fresh-run
+  !                         ICBC read) + read_savefile (restart read),
+  !                         whichever path runs
+  ! init_io_write_walltime: nf90mpi_put_var_all/async_netcdf_put_var calls
+  !                         (inside outstream_writevar) made during
   !                         RCM_initialize's startup output() call
-  ! run_io_read_walltime  : bdyin (periodic boundary refresh) inside RCM_run
-  ! run_io_write_walltime : actual output-file writes made during RCM_run's
+  ! run_io_read_walltime  : nf90_get_var calls made by bdyin (periodic
+  !                         boundary refresh) inside RCM_run
+  ! run_io_write_walltime : output-file put calls made during RCM_run's
   !                         periodic output() calls
-  ! The two write timers deliberately EXCLUDE the MPI gather (grid_collect)
-  ! that precedes each write when do_parallel_netcdf_out=.false. -- see
-  ! write_record_output_stream (mod_ncout.F90), which times only the
-  ! outstream_writevar call, not the grid_collect call right before it.
-  ! Excludes non-I/O compute bundled in the same subroutines (e.g. init()'s
-  ! array copies from already-read boundary data), minor optional I/O paths
-  ! not separately instrumented (e.g. read_ccn CCN climatology, and the
-  ! slab-ocean qflux write in write_vars_slaboc_stream -- not used by any
+  ! Write side: the put calls accumulate into ncstream_put_walltime
+  ! (mod_ncstream), and write_record_output_stream (mod_ncout.F90) adds the
+  ! before/after difference around outstream_writevar to the phase's total.
+  ! That excludes the MPI gather (grid_collect) before each write when
+  ! do_parallel_netcdf_out=.false., and the pack inside outstream_writevar
+  ! (reshape into the I/O buffer, real8 -> real4 cast) before the put call.
+  ! Read side: each nf90_get_var (nf90mpi_get_var_all in read_savefile) call
+  ! accumulates into io_get_walltime, and the timers around init_bdy, bdyin
+  ! and read_savefile add the before/after difference to the phase's total.
+  ! That excludes the copy out of the read buffer into the model arrays,
+  ! grid_distribute scatters, halo exchanges, coupling/tendency computation
+  ! and file open/close/search that the same routines also perform.
+  ! Excludes minor optional I/O paths not separately instrumented (e.g.
+  ! read_ccn CCN climatology, chem boundary reads in chem_bdyin, and the
+  ! slab-ocean qflux write in write_vars_slaboc_stream -- none used by any
   ! namelist in this benchmarking campaign).
   real(rk8), public :: init_io_read_walltime = d_zero
   real(rk8), public :: init_io_write_walltime = d_zero
   real(rk8), public :: run_io_read_walltime = d_zero
   real(rk8), public :: run_io_write_walltime = d_zero
+  ! Running total of time inside data-read calls; the per-phase read timers
+  ! above are differences of this total (see comment above).
+  real(rk8), public :: io_get_walltime = d_zero
+  ! mod_savefile.F90's own read/write timers (restart-file I/O: read_savefile,
+  ! write_savefile). io_get_walltime above is shared with ICBC reads
+  ! (mod_ncio.F90), so it cannot isolate SAV read time, and there was no
+  ! write timer for mod_savefile.F90 at all before these were added. Whole-run
+  ! totals reduced once at the very end like comm_walltime (see regcm.F90),
+  ! not split by init/run phase like the two pairs above -- a restart read
+  ! happens in RCM_initialize and a save write in RCM_run, so splitting would
+  ! need the same phase-boundary bookkeeping mod_regcm_interface.F90 does for
+  ! io_get_walltime, which this does not attempt.
+  real(rk8), public :: sav_io_read_walltime = d_zero
+  real(rk8), public :: sav_io_write_walltime = d_zero
 
   ! Set .true. right before RCM_run's time-stepping loop starts; read by
   ! write_record_output_stream (mod_ncout.F90) to decide whether an actual

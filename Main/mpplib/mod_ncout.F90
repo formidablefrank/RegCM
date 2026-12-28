@@ -4443,16 +4443,23 @@ module mod_ncout
       end if
 #endif
 
-      ! Time only the actual output-file write (nf90_put_var/
-      ! nf90mpi_put_var_all/async_netcdf_put_var, inside outstream_writevar)
-      ! -- deliberately excludes the grid_collect gather above, which is a
-      ! separate, timed-elsewhere concern (not part of "writing the file").
-      t_io0 = mpi_wtime()
+      ! Time only the actual output-file write (nf90mpi_put_var_all/
+      ! async_netcdf_put_var, accumulated into ncstream_put_walltime inside
+      ! outstream_writevar) -- deliberately excludes the grid_collect gather
+      ! above and the pack (reshape, real8 -> real4 cast) that
+      ! outstream_writevar does before the put call.
+      t_io0 = ncstream_put_walltime
+      ! Tag the request so that async builds time the actual nf90_put_var
+      ! (writer thread or synchronous path) under the requesting phase.
+      call regcm_iotimer_set_tag_out(io_timing_run_phase)
       call outstream_writevar(outstream(istream)%ncout(jfile),vp)
+      call regcm_iotimer_clear_tag( )
       if ( io_timing_run_phase ) then
-        run_io_write_walltime = run_io_write_walltime + (mpi_wtime()-t_io0)
+        run_io_write_walltime = run_io_write_walltime + &
+          (ncstream_put_walltime-t_io0)
       else
-        init_io_write_walltime = init_io_write_walltime + (mpi_wtime()-t_io0)
+        init_io_write_walltime = init_io_write_walltime + &
+          (ncstream_put_walltime-t_io0)
       end if
 
       ! Reset pointers

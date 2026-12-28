@@ -32,6 +32,7 @@ module mod_savefile
   use mod_massck
   use netcdf
   use mpi_f08, only : mpi_comm, mpi_comm_self
+  use mpi, only : mpi_wtime
 
   implicit none
 
@@ -51,9 +52,22 @@ module mod_savefile
   integer(ik4), parameter :: maxvars = 128
   integer(ik4) :: ncstatus
 
+  ! Scratch start time for the data-read AND data-write timers: each get_var
+  ! call in the mygetvar* helpers adds its own duration to io_get_walltime
+  ! (mod_runparams) and to sav_io_read_walltime; each put_var call in the
+  ! myputvar* helpers, and the final nonblocking-request flush in saveclose,
+  ! add theirs to sav_io_write_walltime. Reused across all call sites -- safe
+  ! since this codebase has no OpenMP threading and the timed calls are not
+  ! reentrant.
+  real(rk8) :: io_t0
+
 #ifdef PNETCDF
   integer(ik4) :: npvars
   integer(ik4), dimension(maxvars) :: ireq , istat
+  ! A single PnetCDF nonblocking put above INT_MAX bytes fails (NC_EMAX_REQ).
+  integer(ik8), parameter :: maxputbytes = 2147483647_ik8
+  ! Bytes posted by nonblocking puts and not yet completed by a wait_all.
+  integer(ik8) :: pendbytes = 0_ik8
 #endif
 
   integer(ik4), parameter :: idjcross = 1
@@ -1120,6 +1134,7 @@ module mod_savefile
     npvars = ivcc
     ireq(:) = 0
     istat(:) = 0
+    pendbytes = 0_ik8
 #endif
     call saveready(ffout,idate,ncid)
 
@@ -1413,11 +1428,14 @@ module mod_savefile
     istart(2) = lbound(var,2)
     icount(1) = ubound(var,1)-istart(1)+1
     icount(2) = ubound(var,2)-istart(2)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
+    call savequeue(ncid,ivar(iivar),iivar,storage_size(var)/8)
     ncstatus = nf90mpi_iput_var(ncid,ivar(iivar),var,ireq(iivar),istart,icount)
 #else
     ncstatus = nf90_put_var(ncid,ivar(iivar),var,istart,icount)
 #endif
+    sav_io_write_walltime = sav_io_write_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
   end subroutine myputvar2dd
 
@@ -1442,11 +1460,14 @@ module mod_savefile
     istart(2) = lbound(var,2)
     icount(1) = ubound(var,1)-istart(1)+1
     icount(2) = ubound(var,2)-istart(2)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
     ncstatus = nf90mpi_get_var_all(ncid,get_varid(ncid,str),var,istart,icount)
 #else
     ncstatus = nf90_get_var(ncid,get_varid(ncid,str),var,istart,icount)
 #endif
+    io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
+    sav_io_read_walltime = sav_io_read_walltime + (mpi_wtime()-io_t0)
     if ( present(skippable) ) then
       if ( skippable ) then
         if ( ncstatus /= nf90_noerr ) then
@@ -1474,11 +1495,14 @@ module mod_savefile
     integer(ik4), dimension(:), intent(in) :: ivar
     integer(ik4), intent(inout) :: iivar
     iivar = iivar + 1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
+    call savequeue(ncid,ivar(iivar),iivar,storage_size(var)/8)
     ncstatus = nf90mpi_iput_var(ncid,ivar(iivar),var,ireq(iivar))
 #else
     ncstatus = nf90_put_var(ncid,ivar(iivar),var)
 #endif
+    sav_io_write_walltime = sav_io_write_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
   end subroutine myputvar2ddf
 
@@ -1493,11 +1517,14 @@ module mod_savefile
     character(len=*), intent(in) :: str
     real(rkx), dimension(:,:), intent(inout) :: var
     integer(ik4), intent(in) :: ivar
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
     ncstatus = nf90mpi_get_var_all(ncid,ivar,var)
 #else
     ncstatus = nf90_get_var(ncid,ivar,var)
 #endif
+    io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
+    sav_io_read_walltime = sav_io_read_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot read var '//trim(str))
   end subroutine mygetvar2ddf
 
@@ -1526,12 +1553,15 @@ module mod_savefile
     icount(1) = ubound(var,1)-istart(1)+1
     icount(2) = ubound(var,2)-istart(2)+1
     icount(3) = ubound(var,3)-istart(3)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
+    call savequeue(ncid,ivar(iivar),iivar,storage_size(var)/8)
     ncstatus = nf90mpi_iput_var(ncid,ivar(iivar),var, &
               ireq(iivar),istart,icount)
 #else
     ncstatus = nf90_put_var(ncid,ivar(iivar),var,istart,icount)
 #endif
+    sav_io_write_walltime = sav_io_write_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
   end subroutine myputvar3dd4
 
@@ -1560,12 +1590,15 @@ module mod_savefile
     icount(1) = ubound(var,1)-istart(1)+1
     icount(2) = ubound(var,2)-istart(2)+1
     icount(3) = ubound(var,3)-istart(3)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
+    call savequeue(ncid,ivar(iivar),iivar,storage_size(var)/8)
     ncstatus = nf90mpi_iput_var(ncid,ivar(iivar),var, &
               ireq(iivar),istart,icount)
 #else
     ncstatus = nf90_put_var(ncid,ivar(iivar),var,istart,icount)
 #endif
+    sav_io_write_walltime = sav_io_write_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
   end subroutine myputvar3dd8
 
@@ -1591,11 +1624,14 @@ module mod_savefile
     icount(1) = ubound(var,1)-istart(1)+1
     icount(2) = ubound(var,2)-istart(2)+1
     icount(3) = ubound(var,3)-istart(3)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
     ncstatus = nf90mpi_get_var_all(ncid,get_varid(ncid,str),var,istart,icount)
 #else
     ncstatus = nf90_get_var(ncid,get_varid(ncid,str),var,istart,icount)
 #endif
+    io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
+    sav_io_read_walltime = sav_io_read_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot read var '//trim(str))
   end subroutine mygetvar3dd4
 
@@ -1621,13 +1657,60 @@ module mod_savefile
     icount(1) = ubound(var,1)-istart(1)+1
     icount(2) = ubound(var,2)-istart(2)+1
     icount(3) = ubound(var,3)-istart(3)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
     ncstatus = nf90mpi_get_var_all(ncid,get_varid(ncid,str),var,istart,icount)
 #else
     ncstatus = nf90_get_var(ncid,get_varid(ncid,str),var,istart,icount)
 #endif
+    io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
+    sav_io_read_walltime = sav_io_read_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot read var '//trim(str))
   end subroutine mygetvar3dd8
+
+#ifdef PNETCDF
+  ! Size in bytes of the whole variable as defined in the file. Every rank
+  ! that has the file open gets the same value, so all of them take the same
+  ! branch in the collective puts below.
+  integer(ik8) function savevarbytes(ncid,varid,nbyte) result(nb)
+    use mpi, only : mpi_offset_kind
+    use pnetcdf
+    implicit none
+    integer(ik4), intent(in) :: ncid, varid, nbyte
+    integer(ik4), dimension(maxdims) :: vdimids
+    integer(ik4) :: nd, i
+    integer(kind=mpi_offset_kind) :: dlen
+    ncstatus = nf90mpi_inquire_variable(ncid,varid,ndims=nd,dimids=vdimids)
+    call check_ok(__FILE__,__LINE__,'Cannot inquire savefile variable')
+    nb = nbyte
+    do i = 1, nd
+      ncstatus = nf90mpi_inquire_dimension(ncid,vdimids(i),len=dlen)
+      call check_ok(__FILE__,__LINE__,'Cannot inquire savefile dimension')
+      nb = nb * dlen
+    end do
+  end function savevarbytes
+
+  ! PnetCDF merges everything still pending into one collective request at
+  ! wait_all, and that merged request is also limited to INT_MAX bytes.
+  ! Complete what is pending before adding a variable would pass the limit.
+  ! Global sizes are used so that every rank flushes at the same point
+  ! (wait_all is collective). iivar is the slot of the variable about to be
+  ! posted, slots 1:iivar-1 hold the requests posted so far.
+  subroutine savequeue(ncid,varid,iivar,nbyte)
+    use pnetcdf
+    implicit none
+    integer(ik4), intent(in) :: ncid, varid, iivar, nbyte
+    integer(ik8) :: nb
+    nb = savevarbytes(ncid,varid,nbyte)
+    if ( pendbytes > 0_ik8 .and. pendbytes + nb > maxputbytes ) then
+      ncstatus = nf90mpi_wait_all(ncid,iivar-1,ireq,istat)
+      call check_ok(__FILE__,__LINE__,'Error wait nonblock for savefile')
+      ireq(1:iivar-1) = nf90_req_null
+      pendbytes = 0_ik8
+    end if
+    pendbytes = pendbytes + nb
+  end subroutine savequeue
+#endif
 
   subroutine myputvar4dd8(ncid,str,var,ivar,iivar)
 #ifdef PNETCDF
@@ -1644,6 +1727,8 @@ module mod_savefile
     integer(ik4), intent(inout) :: iivar
 #ifdef PNETCDF
     integer(kind=mpi_offset_kind), dimension(4) :: istart, icount
+    integer(kind=mpi_offset_kind), dimension(4) :: sstart, scount
+    integer(kind=mpi_offset_kind) :: l
 #else
     integer(ik4), dimension(4) :: istart, icount
 #endif
@@ -1656,12 +1741,33 @@ module mod_savefile
     icount(2) = ubound(var,2)-istart(2)+1
     icount(3) = ubound(var,3)-istart(3)+1
     icount(4) = ubound(var,4)-istart(4)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
-    ncstatus = nf90mpi_iput_var(ncid,ivar(iivar),var,ireq(iivar),istart,icount)
+    if ( savevarbytes(ncid,ivar(iivar),8) > maxputbytes ) then
+      ! Too big for one request: write it slab by slab along the last
+      ! dimension with blocking collective puts, and leave a null request in
+      ! the slot so that the final wait_all skips this variable.
+      ireq(iivar) = nf90_req_null
+      sstart = istart
+      scount = icount
+      scount(4) = 1
+      do l = istart(4), istart(4)+icount(4)-1
+        sstart(4) = l
+        ncstatus = nf90mpi_put_var_all(ncid,ivar(iivar), &
+                                       var(:,:,:,l),sstart,scount)
+        call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
+      end do
+    else
+      call savequeue(ncid,ivar(iivar),iivar,storage_size(var)/8)
+      ncstatus = nf90mpi_iput_var(ncid,ivar(iivar),var,ireq(iivar), &
+                                  istart,icount)
+      call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
+    end if
 #else
     ncstatus = nf90_put_var(ncid,ivar(iivar),var,istart,icount)
-#endif
     call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
+#endif
+    sav_io_write_walltime = sav_io_write_walltime + (mpi_wtime()-io_t0)
   end subroutine myputvar4dd8
 
   subroutine myputvar4dd4(ncid,str,var,ivar,iivar)
@@ -1679,6 +1785,8 @@ module mod_savefile
     integer(ik4), intent(inout) :: iivar
 #ifdef PNETCDF
     integer(kind=mpi_offset_kind), dimension(4) :: istart, icount
+    integer(kind=mpi_offset_kind), dimension(4) :: sstart, scount
+    integer(kind=mpi_offset_kind) :: l
 #else
     integer(ik4), dimension(4) :: istart, icount
 #endif
@@ -1691,12 +1799,31 @@ module mod_savefile
     icount(2) = ubound(var,2)-istart(2)+1
     icount(3) = ubound(var,3)-istart(3)+1
     icount(4) = ubound(var,4)-istart(4)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
-    ncstatus = nf90mpi_iput_var(ncid,ivar(iivar),var,ireq(iivar),istart,icount)
+    if ( savevarbytes(ncid,ivar(iivar),4) > maxputbytes ) then
+      ! See myputvar4dd8.
+      ireq(iivar) = nf90_req_null
+      sstart = istart
+      scount = icount
+      scount(4) = 1
+      do l = istart(4), istart(4)+icount(4)-1
+        sstart(4) = l
+        ncstatus = nf90mpi_put_var_all(ncid,ivar(iivar), &
+                                       var(:,:,:,l),sstart,scount)
+        call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
+      end do
+    else
+      call savequeue(ncid,ivar(iivar),iivar,storage_size(var)/8)
+      ncstatus = nf90mpi_iput_var(ncid,ivar(iivar),var,ireq(iivar), &
+                                  istart,icount)
+      call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
+    end if
 #else
     ncstatus = nf90_put_var(ncid,ivar(iivar),var,istart,icount)
-#endif
     call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
+#endif
+    sav_io_write_walltime = sav_io_write_walltime + (mpi_wtime()-io_t0)
   end subroutine myputvar4dd4
 
   subroutine mygetvar4dd8(ncid,str,var)
@@ -1712,6 +1839,9 @@ module mod_savefile
     real(rk8), pointer, contiguous, dimension(:,:,:,:), intent(inout) :: var
 #ifdef PNETCDF
     integer(kind=mpi_offset_kind), dimension(4) :: istart, icount
+    integer(kind=mpi_offset_kind), dimension(4) :: sstart, scount
+    integer(kind=mpi_offset_kind) :: l
+    integer(ik4) :: ivar
 #else
     integer(ik4), dimension(4) :: istart, icount
 #endif
@@ -1723,11 +1853,29 @@ module mod_savefile
     icount(2) = ubound(var,2)-istart(2)+1
     icount(3) = ubound(var,3)-istart(3)+1
     icount(4) = ubound(var,4)-istart(4)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
-    ncstatus = nf90mpi_get_var_all(ncid,get_varid(ncid,str),var,istart,icount)
+    ivar = get_varid(ncid,str)
+    if ( savevarbytes(ncid,ivar,8) > maxputbytes ) then
+      ! Too big for one request: read it slab by slab, as it is written in
+      ! myputvar4dd8.
+      sstart = istart
+      scount = icount
+      scount(4) = 1
+      do l = istart(4), istart(4)+icount(4)-1
+        sstart(4) = l
+        ncstatus = nf90mpi_get_var_all(ncid,ivar, &
+                                       var(:,:,:,l),sstart,scount)
+        call check_ok(__FILE__,__LINE__,'Cannot read var '//trim(str))
+      end do
+    else
+      ncstatus = nf90mpi_get_var_all(ncid,ivar,var,istart,icount)
+    end if
 #else
     ncstatus = nf90_get_var(ncid,get_varid(ncid,str),var,istart,icount)
 #endif
+    io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
+    sav_io_read_walltime = sav_io_read_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot read var '//trim(str))
   end subroutine mygetvar4dd8
 
@@ -1744,6 +1892,9 @@ module mod_savefile
     real(rk4), pointer, contiguous, dimension(:,:,:,:), intent(inout) :: var
 #ifdef PNETCDF
     integer(kind=mpi_offset_kind), dimension(4) :: istart, icount
+    integer(kind=mpi_offset_kind), dimension(4) :: sstart, scount
+    integer(kind=mpi_offset_kind) :: l
+    integer(ik4) :: ivar
 #else
     integer(ik4), dimension(4) :: istart, icount
 #endif
@@ -1755,11 +1906,28 @@ module mod_savefile
     icount(2) = ubound(var,2)-istart(2)+1
     icount(3) = ubound(var,3)-istart(3)+1
     icount(4) = ubound(var,4)-istart(4)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
-    ncstatus = nf90mpi_get_var_all(ncid,get_varid(ncid,str),var,istart,icount)
+    ivar = get_varid(ncid,str)
+    if ( savevarbytes(ncid,ivar,4) > maxputbytes ) then
+      ! See mygetvar4dd8.
+      sstart = istart
+      scount = icount
+      scount(4) = 1
+      do l = istart(4), istart(4)+icount(4)-1
+        sstart(4) = l
+        ncstatus = nf90mpi_get_var_all(ncid,ivar, &
+                                       var(:,:,:,l),sstart,scount)
+        call check_ok(__FILE__,__LINE__,'Cannot read var '//trim(str))
+      end do
+    else
+      ncstatus = nf90mpi_get_var_all(ncid,ivar,var,istart,icount)
+    end if
 #else
     ncstatus = nf90_get_var(ncid,get_varid(ncid,str),var,istart,icount)
 #endif
+    io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
+    sav_io_read_walltime = sav_io_read_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot read var '//trim(str))
   end subroutine mygetvar4dd4
 
@@ -1776,11 +1944,14 @@ module mod_savefile
     integer(ik4), dimension(:), intent(in) :: ivar
     integer(ik4), intent(inout) :: iivar
     iivar = iivar + 1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
+    call savequeue(ncid,ivar(iivar),iivar,storage_size(var)/8)
     ncstatus = nf90mpi_iput_var(ncid,ivar(iivar),var,ireq(iivar))
 #else
     ncstatus = nf90_put_var(ncid,ivar(iivar),var)
 #endif
+    sav_io_write_walltime = sav_io_write_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
   end subroutine myputvar1dif
 
@@ -1795,11 +1966,14 @@ module mod_savefile
     character(len=*), intent(in) :: str
     integer(ik4), dimension(:), intent(inout) :: var
     integer(ik4), intent(in) :: ivar
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
     ncstatus = nf90mpi_get_var_all(ncid,ivar,var)
 #else
     ncstatus = nf90_get_var(ncid,ivar,var)
 #endif
+    io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
+    sav_io_read_walltime = sav_io_read_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot read var '//trim(str))
   end subroutine mygetvar1dif
 
@@ -1826,11 +2000,14 @@ module mod_savefile
     istart(2) = lbound(var,2)
     icount(1) = ubound(var,1)-istart(1)+1
     icount(2) = ubound(var,2)-istart(2)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
+    call savequeue(ncid,ivar(iivar),iivar,storage_size(var)/8)
     ncstatus = nf90mpi_iput_var(ncid,ivar(iivar),var,ireq(iivar),istart,icount)
 #else
     ncstatus = nf90_put_var(ncid,ivar(iivar),var,istart,icount)
 #endif
+    sav_io_write_walltime = sav_io_write_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
   end subroutine myputvar2di
 
@@ -1854,11 +2031,14 @@ module mod_savefile
     istart(2) = lbound(var,2)
     icount(1) = ubound(var,1)-istart(1)+1
     icount(2) = ubound(var,2)-istart(2)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
     ncstatus = nf90mpi_get_var_all(ncid,get_varid(ncid,str),var,istart,icount)
 #else
     ncstatus = nf90_get_var(ncid,get_varid(ncid,str),var,istart,icount)
 #endif
+    io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
+    sav_io_read_walltime = sav_io_read_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot read var '//trim(str))
   end subroutine mygetvar2di
 
@@ -1887,11 +2067,14 @@ module mod_savefile
     icount(1) = ubound(var,1)-istart(1)+1
     icount(2) = ubound(var,2)-istart(2)+1
     icount(3) = ubound(var,3)-istart(3)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
+    call savequeue(ncid,ivar(iivar),iivar,storage_size(var)/8)
     ncstatus = nf90mpi_iput_var(ncid,ivar(iivar),var,ireq(iivar),istart,icount)
 #else
     ncstatus = nf90_put_var(ncid,ivar(iivar),var,istart,icount)
 #endif
+    sav_io_write_walltime = sav_io_write_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot write var '//trim(str))
   end subroutine myputvar3di
 
@@ -1917,11 +2100,14 @@ module mod_savefile
     icount(1) = ubound(var,1)-istart(1)+1
     icount(2) = ubound(var,2)-istart(2)+1
     icount(3) = ubound(var,3)-istart(3)+1
+    io_t0 = mpi_wtime()
 #ifdef PNETCDF
     ncstatus = nf90mpi_get_var_all(ncid,get_varid(ncid,str),var,istart,icount)
 #else
     ncstatus = nf90_get_var(ncid,get_varid(ncid,str),var,istart,icount)
 #endif
+    io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
+    sav_io_read_walltime = sav_io_read_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__,'Cannot read var '//trim(str))
   end subroutine mygetvar3di
 
@@ -2198,7 +2384,13 @@ module mod_savefile
     character(len=*), intent(in) :: sname
     integer(ik4), intent(inout) :: ncid
 #ifdef PNETCDF
+    ! The real I/O for every variable still on the fast (nonblocking-enqueue)
+    ! path from the myputvar* helpers above happens here, not at the
+    ! iput_var call that queued it -- this is usually the largest single
+    ! contribution to sav_io_write_walltime.
+    io_t0 = mpi_wtime()
     ncstatus = nf90mpi_wait_all(ncid, npvars, ireq, istat)
+    sav_io_write_walltime = sav_io_write_walltime + (mpi_wtime()-io_t0)
     call check_ok(__FILE__,__LINE__, &
       'Error wait nonblock for savefile '//trim(sname))
     ncstatus = nf90mpi_close(ncid)

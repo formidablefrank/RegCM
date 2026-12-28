@@ -13,6 +13,71 @@
 !
 !::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
+! I/O timers added 2026-12-03, printed by regcm.F90 after RCM_finalize.
+! Each times only the nf90_put_var/nf90_get_var call itself. The state is
+! kept in this module, and the model code reaches it through the external
+! regcm_iotimer_* routines at the end of this file, without a use
+! statement. So the compiled interfaces (.mod files) of mod_runparams,
+! mod_ncio, mod_ncout, mod_nchelper and the CLM and radiation modules stay
+! as before these timers: nvfortran 26.5 (fort2) crashes on mod_cu_tiedtke.o,
+! mod_output.o and mod_bdycod.o in async-off builds when they change.
+! Only the top level (regcm.F90, mod_regcm_interface, mod_init) uses it.
+!
+! Tags: the caller sets io_tag around a request; each queue item copies it.
+! The writer thread adds to io_tag_worker_walltime only, the main thread to
+! io_tag_main_walltime only, so no lock is needed; the worker array is read
+! only after the writer thread has been joined (outstream_async_finalize).
+! Timing uses system_clock: the writer thread makes no MPI calls.
+!
+! domain_io_read_walltime: DOMAIN file reads (read_domain_info,
+!   read_subdomain_info in mod_ncio.F90, through mod_nchelper's helpers).
+! aux_init/run_io_read_walltime(io_aux_clm): CLM input reads (mod_clm_nchelper
+!   and the CRU reads in mod_clm_regcm).
+! aux_init/run_io_read_walltime(io_aux_radclim): ozone and aerosol
+!   climatology reads (mod_rad_o3blk, mod_rad_aerosol).
+! The phase is io_aux_run_phase, set with io_timing_run_phase (mod_runparams)
+! in mod_regcm_interface.F90.
+! icbc_wait_walltime (async builds): running total of the time the main
+! thread waits for ICBC reads done in advance by the writer thread
+! (consume_icbc_prefetch). It is also inside io_get_walltime (mod_runparams);
+! the brackets around init_bdy, bdyin and read_savefile subtract it to get
+! the main thread's own read time, async_main_init/run_io_read_walltime,
+! which regcm.F90 adds to the writer thread's read time.
+module mod_iotimers
+
+  use mod_intkinds
+  use mod_realkinds
+
+  implicit none
+
+  public
+
+  integer(ik4), parameter :: io_tag_none = 0
+  integer(ik4), parameter :: io_tag_out_init = 1
+  integer(ik4), parameter :: io_tag_out_run = 2
+  integer(ik4), parameter :: io_tag_clm_hist = 3
+  integer(ik4), parameter :: io_tag_icbc_init = 4
+  integer(ik4), parameter :: io_tag_icbc_run = 5
+  integer(ik4), parameter :: io_ntags = 5
+  integer(ik4), save :: io_tag = io_tag_none
+  real(rk8), save :: io_tag_worker_walltime(io_ntags) = 0.0_rk8
+  real(rk8), save :: io_tag_main_walltime(io_ntags) = 0.0_rk8
+
+  integer(ik4), parameter :: io_aux_clm = 1
+  integer(ik4), parameter :: io_aux_radclim = 2
+  logical, save :: io_aux_run_phase = .false.
+  real(rk8), save :: domain_io_read_walltime = 0.0_rk8
+  real(rk8), save :: aux_init_io_read_walltime(2) = 0.0_rk8
+  real(rk8), save :: aux_run_io_read_walltime(2) = 0.0_rk8
+  real(rk8), save :: icbc_wait_walltime = 0.0_rk8
+  real(rk8), save :: async_main_init_io_read_walltime = 0.0_rk8
+  real(rk8), save :: async_main_run_io_read_walltime = 0.0_rk8
+  ! Scratch start counts (main thread only, calls are not nested).
+  integer(ik8), save :: aux_t0 = 0
+  integer(ik8), save :: clm_put_t0 = 0
+
+end module mod_iotimers
+
 module mod_async_netcdf
 
   use, intrinsic :: iso_c_binding
@@ -98,6 +163,7 @@ module mod_async_netcdf
     logical :: scalar = .false.
     logical :: external_buffer = .false.
     logical :: speculative = .false.
+    integer(ik4) :: tag = 0
     integer(c_int64_t) :: bytes = 0_c_int64_t
     type(async_netcdf_counter), pointer :: counter => null()
 #ifdef OPENACC
@@ -1324,6 +1390,7 @@ module mod_async_netcdf
       implicit none
       type(async_item), pointer, intent(inout) :: item
 
+      call regcm_iotimer_get_tag(item%tag)
       call regcm_async_queue_lock()
       call append_item(item)
       call signal_work_locked()
@@ -1334,6 +1401,7 @@ module mod_async_netcdf
       implicit none
       type(async_item), pointer, intent(inout) :: item
 
+      call regcm_iotimer_get_tag(item%tag)
       call regcm_async_queue_lock()
       if ( associated(item%counter) ) then
         item%counter%pending = item%counter%pending + 1
@@ -1827,6 +1895,7 @@ module mod_async_netcdf
       type(async_item), pointer :: item
       integer(ik4) :: nvals, stat
       integer(c_int64_t) :: bytes
+      integer(ik8) :: t0
 
       nvals = size(values)
       bytes = int(nvals,c_int64_t)*bytes_r4
@@ -1844,7 +1913,9 @@ module mod_async_netcdf
       call allocate_item_r4(item,nvals,bytes,stat)
       if ( stat == async_ok ) call copy_device_to_item_r4(item,values,nvals,stat)
       if ( stat == async_ok ) then
+        call system_clock(t0)
         enqueue_r4_device_sync = put_var_r4(item)
+        call regcm_iotimer_stop_main(t0)
       else
         enqueue_r4_device_sync = stat
       end if
@@ -1859,6 +1930,7 @@ module mod_async_netcdf
       type(async_item), pointer :: item
       integer(ik4) :: nvals, stat
       integer(c_int64_t) :: bytes
+      integer(ik8) :: t0
 
       nvals = size(values)
       bytes = int(nvals,c_int64_t)*bytes_r8
@@ -1876,7 +1948,9 @@ module mod_async_netcdf
       call allocate_item_r8(item,nvals,bytes,stat)
       if ( stat == async_ok ) call copy_device_to_item_r8(item,values,nvals,stat)
       if ( stat == async_ok ) then
+        call system_clock(t0)
         enqueue_r8_device_sync = put_var_r8(item)
+        call regcm_iotimer_stop_main(t0)
       else
         enqueue_r8_device_sync = stat
       end if
@@ -1891,6 +1965,7 @@ module mod_async_netcdf
       type(async_item), pointer :: item
       integer(ik4) :: nvals, stat
       integer(c_int64_t) :: bytes
+      integer(ik8) :: t0
 
       nvals = size(values)
       bytes = int(nvals,c_int64_t)*bytes_i4
@@ -1908,7 +1983,9 @@ module mod_async_netcdf
       call allocate_item_i4(item,nvals,bytes,stat)
       if ( stat == async_ok ) call copy_device_to_item_i4(item,values,nvals,stat)
       if ( stat == async_ok ) then
+        call system_clock(t0)
         enqueue_i4_device_sync = put_var_i4(item)
+        call regcm_iotimer_stop_main(t0)
       else
         enqueue_i4_device_sync = stat
       end if
@@ -1924,6 +2001,7 @@ module mod_async_netcdf
       type(async_item), pointer :: item
       integer(ik4) :: nvals, stat
       integer(c_int64_t) :: bytes
+      integer(ik8) :: t0
 
       nvals = size(values)
       bytes = int(nvals,c_int64_t)*bytes_r4
@@ -1942,7 +2020,9 @@ module mod_async_netcdf
       if ( stat == async_ok ) call copy_device_to_item_rkx_as_r4(item,values, &
         nvals,stat)
       if ( stat == async_ok ) then
+        call system_clock(t0)
         enqueue_rkx_as_r4_device_sync = put_var_r4(item)
+        call regcm_iotimer_stop_main(t0)
       else
         enqueue_rkx_as_r4_device_sync = stat
       end if
@@ -1952,22 +2032,33 @@ module mod_async_netcdf
     integer(ik4) function execute_item(item)
       implicit none
       type(async_item), pointer, intent(in) :: item
+      integer(ik8) :: t0
 
       select case ( item%op )
         case ( async_write_r4 )
+          call system_clock(t0)
           execute_item = put_var_r4(item)
+          call regcm_iotimer_stop_worker(t0,item%tag)
         case ( async_write_r8 )
+          call system_clock(t0)
           execute_item = put_var_r8(item)
+          call regcm_iotimer_stop_worker(t0,item%tag)
         case ( async_write_i4 )
+          call system_clock(t0)
           execute_item = put_var_i4(item)
+          call regcm_iotimer_stop_worker(t0,item%tag)
         case ( async_sync )
           execute_item = nf90_sync(item%ncid)
         case ( async_close )
           execute_item = nf90_close(item%ncid)
         case ( async_read_r4 )
+          call system_clock(t0)
           execute_item = get_var_r4(item)
+          call regcm_iotimer_stop_worker(t0,item%tag)
         case ( async_read_r8 )
+          call system_clock(t0)
           execute_item = get_var_r8(item)
+          call regcm_iotimer_stop_worker(t0,item%tag)
         case default
           execute_item = async_err
       end select
@@ -2090,8 +2181,11 @@ module mod_async_netcdf
       real(rk4), contiguous, dimension(:), intent(in) :: values
       logical, intent(in) :: scalar
       integer(ik4), dimension(:), intent(in), optional :: start, count
+      integer(ik8) :: t0
 
+      call system_clock(t0)
       put_var_r4_sync = put_var_r4_direct(ncid,varid,values,scalar,start,count)
+      call regcm_iotimer_stop_main(t0)
     end function put_var_r4_sync
 
     integer(ik4) function put_var_r8_sync(ncid,varid,values,scalar,start,count)
@@ -2100,8 +2194,11 @@ module mod_async_netcdf
       real(rk8), contiguous, dimension(:), intent(in) :: values
       logical, intent(in) :: scalar
       integer(ik4), dimension(:), intent(in), optional :: start, count
+      integer(ik8) :: t0
 
+      call system_clock(t0)
       put_var_r8_sync = put_var_r8_direct(ncid,varid,values,scalar,start,count)
+      call regcm_iotimer_stop_main(t0)
     end function put_var_r8_sync
 
     integer(ik4) function put_var_i4_sync(ncid,varid,values,scalar,start,count)
@@ -2110,8 +2207,11 @@ module mod_async_netcdf
       integer(ik4), contiguous, dimension(:), intent(in) :: values
       logical, intent(in) :: scalar
       integer(ik4), dimension(:), intent(in), optional :: start, count
+      integer(ik8) :: t0
 
+      call system_clock(t0)
       put_var_i4_sync = put_var_i4_direct(ncid,varid,values,scalar,start,count)
+      call regcm_iotimer_stop_main(t0)
     end function put_var_i4_sync
 
     integer(ik4) function put_var_r4_direct(ncid,varid,values,scalar,start,count)
@@ -2242,3 +2342,135 @@ module mod_async_netcdf
     end subroutine free_item
 
 end module mod_async_netcdf
+!
+! External routines for the I/O timers of mod_iotimers (see the top of this
+! file). Called without a use statement.
+!
+subroutine regcm_iotimer_get_tag(tag)
+  use mod_iotimers
+  implicit none
+  integer(ik4), intent(out) :: tag
+  tag = io_tag
+end subroutine regcm_iotimer_get_tag
+
+subroutine regcm_iotimer_set_tag_out(run_phase)
+  use mod_iotimers
+  implicit none
+  logical, intent(in) :: run_phase
+  if ( run_phase ) then
+    io_tag = io_tag_out_run
+  else
+    io_tag = io_tag_out_init
+  end if
+end subroutine regcm_iotimer_set_tag_out
+
+subroutine regcm_iotimer_set_tag_icbc(run_phase)
+  use mod_iotimers
+  implicit none
+  logical, intent(in) :: run_phase
+  if ( run_phase ) then
+    io_tag = io_tag_icbc_run
+  else
+    io_tag = io_tag_icbc_init
+  end if
+end subroutine regcm_iotimer_set_tag_icbc
+
+subroutine regcm_iotimer_set_tag_clm_hist( )
+  use mod_iotimers
+  implicit none
+  io_tag = io_tag_clm_hist
+end subroutine regcm_iotimer_set_tag_clm_hist
+
+subroutine regcm_iotimer_clear_tag( )
+  use mod_iotimers
+  implicit none
+  io_tag = io_tag_none
+end subroutine regcm_iotimer_clear_tag
+
+! Add the time since t0 (system_clock) to the main thread's counter of the
+! current tag. Untagged calls are not counted.
+subroutine regcm_iotimer_stop_main(t0)
+  use mod_iotimers
+  implicit none
+  integer(ik8), intent(in) :: t0
+  integer(ik8) :: t1, rate
+  if ( io_tag < 1 .or. io_tag > io_ntags ) return
+  call system_clock(t1,rate)
+  io_tag_main_walltime(io_tag) = io_tag_main_walltime(io_tag) + &
+    real(t1-t0,rk8)/real(rate,rk8)
+end subroutine regcm_iotimer_stop_main
+
+! Same for the writer thread, with the tag the queue item carries.
+subroutine regcm_iotimer_stop_worker(t0,tag)
+  use mod_iotimers
+  implicit none
+  integer(ik8), intent(in) :: t0
+  integer(ik4), intent(in) :: tag
+  integer(ik8) :: t1, rate
+  if ( tag < 1 .or. tag > io_ntags ) return
+  call system_clock(t1,rate)
+  io_tag_worker_walltime(tag) = io_tag_worker_walltime(tag) + &
+    real(t1-t0,rk8)/real(rate,rk8)
+end subroutine regcm_iotimer_stop_worker
+
+subroutine regcm_iotimer_aux_start( )
+  use mod_iotimers
+  implicit none
+  call system_clock(aux_t0)
+end subroutine regcm_iotimer_aux_start
+
+subroutine regcm_iotimer_aux_stop(icat)
+  use mod_iotimers
+  implicit none
+  integer(ik4), intent(in) :: icat
+  integer(ik8) :: t1, rate
+  real(rk8) :: dt
+  call system_clock(t1,rate)
+  dt = real(t1-aux_t0,rk8)/real(rate,rk8)
+  if ( io_aux_run_phase ) then
+    aux_run_io_read_walltime(icat) = aux_run_io_read_walltime(icat) + dt
+  else
+    aux_init_io_read_walltime(icat) = aux_init_io_read_walltime(icat) + dt
+  end if
+end subroutine regcm_iotimer_aux_stop
+
+subroutine regcm_iotimer_clm_read_stop( )
+  use mod_iotimers
+  implicit none
+  call regcm_iotimer_aux_stop(io_aux_clm)
+end subroutine regcm_iotimer_clm_read_stop
+
+subroutine regcm_iotimer_radclim_read_stop( )
+  use mod_iotimers
+  implicit none
+  call regcm_iotimer_aux_stop(io_aux_radclim)
+end subroutine regcm_iotimer_radclim_read_stop
+
+! Direct (main thread) CLM nf90_put_var calls; counted only while
+! hist_htapes_wrapup has set the CLM history tag, so CLM restart writes are
+! not counted. Queued CLM history writes are timed by the writer thread.
+subroutine regcm_iotimer_clm_put_start( )
+  use mod_iotimers
+  implicit none
+  call system_clock(clm_put_t0)
+end subroutine regcm_iotimer_clm_put_start
+
+subroutine regcm_iotimer_clm_put_stop( )
+  use mod_iotimers
+  implicit none
+  if ( io_tag == io_tag_clm_hist ) call regcm_iotimer_stop_main(clm_put_t0)
+end subroutine regcm_iotimer_clm_put_stop
+
+subroutine regcm_iotimer_icbc_wait(dt)
+  use mod_iotimers
+  implicit none
+  real(rk8), intent(in) :: dt
+  icbc_wait_walltime = icbc_wait_walltime + dt
+end subroutine regcm_iotimer_icbc_wait
+
+subroutine regcm_iotimer_domain_add(dt)
+  use mod_iotimers
+  implicit none
+  real(rk8), intent(in) :: dt
+  domain_io_read_walltime = domain_io_read_walltime + dt
+end subroutine regcm_iotimer_domain_add

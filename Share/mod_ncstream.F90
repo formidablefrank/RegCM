@@ -111,7 +111,34 @@ module mod_ncstream
   public :: instream_findrec
   public :: instream_readvar
 
+  ! Wall-clock time (seconds) accumulated across all calls, spent only in the
+  ! call that hands a variable to the netCDF library inside outstream_writevar
+  ! (nf90mpi_put_var_all, async_netcdf_put_var, async_netcdf_put_var_device).
+  ! Deliberately excludes the local pack that precedes each call (reshape into
+  ! buffer%doublebuff/realbuff/..., real8 -> real4 cast, or the cudaMemcpy) --
+  ! only the call statement itself is timed. Callers time a write by taking
+  ! the difference of this running total before and after outstream_writevar.
+  ! put_t0 is a scratch var reused across all call sites -- safe since this
+  ! codebase has no OpenMP threading and the timed calls are not reentrant.
+  ! system_clock is used rather than mpi_wtime because this module is also
+  ! built into the serial pre-processors, which have no MPI.
+  real(rk8), public :: ncstream_put_walltime = d_zero
+  integer(ik8) :: put_t0
+
   contains
+
+    subroutine put_timer_start( )
+      implicit none
+      call system_clock(put_t0)
+    end subroutine put_timer_start
+
+    subroutine put_timer_stop( )
+      implicit none
+      integer(ik8) :: put_t1, put_rate
+      call system_clock(put_t1,put_rate)
+      ncstream_put_walltime = ncstream_put_walltime + &
+        real(put_t1-put_t0,rk8)/real(put_rate,rk8)
+    end subroutine put_timer_stop
 
     subroutine instream_setup(ncin,params)
       implicit none
@@ -2370,17 +2397,25 @@ module mod_ncstream
             stream%icount(1) = 1
             nd = 1
 #ifdef PNETCDF
+            call put_timer_start( )
             ncstat = nf90mpi_put_var_all(stream%id,var%id,var%rval, &
               stream%istart(1:nd),stream%icount(1:nd))
+            call put_timer_stop( )
 #else
+            call put_timer_start( )
             ncstat = async_netcdf_put_var(stream%id,var%id,var%rval, &
               stream%istart(1:nd),stream%icount(1:nd))
+            call put_timer_stop( )
 #endif
           else
 #ifdef PNETCDF
+            call put_timer_start( )
             ncstat = nf90mpi_put_var_all(stream%id,var%id,var%rval(1))
+            call put_timer_stop( )
 #else
+            call put_timer_start( )
             ncstat = async_netcdf_put_var(stream%id,var%id,var%rval(1))
+            call put_timer_stop( )
 #endif
           end if
         class is (ncvariable1d_double)
@@ -2415,17 +2450,23 @@ module mod_ncstream
             nd = 2
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%doublebuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
 #ifdef OPENACC
           if ( ldevice_async .and. docopy ) then
+            call put_timer_start( )
             ncstat = async_netcdf_put_var_device(stream%id,var%id, &
               double_1d,stream%istart(1:nd),stream%icount(1:nd))
+            call put_timer_stop( )
           else
 #endif
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%doublebuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #ifdef OPENACC
           end if
 #endif
@@ -2524,17 +2565,23 @@ module mod_ncstream
             nd = 3
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%doublebuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
 #ifdef OPENACC
           if ( ldevice_async .and. docopy ) then
+            call put_timer_start( )
             ncstat = async_netcdf_put_var_device(stream%id,var%id, &
               double_1d,stream%istart(1:nd),stream%icount(1:nd))
+            call put_timer_stop( )
           else
 #endif
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%doublebuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #ifdef OPENACC
           end if
 #endif
@@ -2646,17 +2693,23 @@ module mod_ncstream
             nd = 4
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%doublebuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
 #ifdef OPENACC
           if ( ldevice_async .and. docopy ) then
+            call put_timer_start( )
             ncstat = async_netcdf_put_var_device(stream%id,var%id, &
               double_1d,stream%istart(1:nd),stream%icount(1:nd))
+            call put_timer_stop( )
           else
 #endif
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%doublebuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #ifdef OPENACC
           end if
 #endif
@@ -2761,17 +2814,23 @@ module mod_ncstream
             nd = 5
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%doublebuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
 #ifdef OPENACC
           if ( ldevice_async .and. docopy ) then
+            call put_timer_start( )
             ncstat = async_netcdf_put_var_device(stream%id,var%id, &
               double_1d,stream%istart(1:nd),stream%icount(1:nd))
+            call put_timer_stop( )
           else
 #endif
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%doublebuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #ifdef OPENACC
           end if
 #endif
@@ -2782,17 +2841,25 @@ module mod_ncstream
             stream%istart(1) = stream%irec
             stream%icount(1) = 1
 #ifdef PNETCDF
+            call put_timer_start( )
             ncstat = nf90mpi_put_var_all(stream%id,var%id,var%rval, &
               stream%istart(1:1),stream%icount(1:1))
+            call put_timer_stop( )
 #else
+            call put_timer_start( )
             ncstat = async_netcdf_put_var(stream%id,var%id,var%rval, &
               stream%istart(1:1),stream%icount(1:1))
+            call put_timer_stop( )
 #endif
           else
 #ifdef PNETCDF
+            call put_timer_start( )
             ncstat = nf90mpi_put_var_all(stream%id,var%id,var%rval(1))
+            call put_timer_stop( )
 #else
+            call put_timer_start( )
             ncstat = async_netcdf_put_var(stream%id,var%id,var%rval(1))
+            call put_timer_stop( )
 #endif
           end if
         class is (ncvariable0d_mixed)
@@ -2800,17 +2867,25 @@ module mod_ncstream
             stream%istart(1) = stream%irec
             stream%icount(1) = 1
 #ifdef PNETCDF
+            call put_timer_start( )
             ncstat = nf90mpi_put_var_all(stream%id,var%id,var%rval, &
               stream%istart(1:1),stream%icount(1:1))
+            call put_timer_stop( )
 #else
+            call put_timer_start( )
             ncstat = async_netcdf_put_var(stream%id,var%id,var%rval, &
               stream%istart(1:1),stream%icount(1:1))
+            call put_timer_stop( )
 #endif
           else
 #ifdef PNETCDF
+            call put_timer_start( )
             ncstat = nf90mpi_put_var_all(stream%id,var%id,var%rval(1))
+            call put_timer_stop( )
 #else
+            call put_timer_start( )
             ncstat = async_netcdf_put_var(stream%id,var%id,var%rval(1))
+            call put_timer_stop( )
 #endif
           end if
         class is (ncvariable1d_real)
@@ -2833,11 +2908,15 @@ module mod_ncstream
             nd = 2
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #endif
           !@acc call nvtxEndRange
         class is (ncvariable1d_mixed)
@@ -2874,19 +2953,25 @@ module mod_ncstream
             nd = 2
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
 #ifdef OPENACC
 #ifndef BITSHAVE
           if ( ldevice_async .and. docopy ) then
+            call put_timer_start( )
             ncstat = async_netcdf_put_var_rkx_as_r4_device(stream%id,var%id, &
               mixed_1d,stream%istart(1:nd),stream%icount(1:nd))
+            call put_timer_stop( )
           else
 #endif
 #endif
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #ifdef OPENACC
 #ifndef BITSHAVE
           end if
@@ -2968,11 +3053,15 @@ module mod_ncstream
             nd = 3
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #endif
           !@acc call nvtxEndRange
         class is (ncvariable2d_mixed)
@@ -3077,19 +3166,25 @@ module mod_ncstream
             nd = 3
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
 #ifdef OPENACC
 #ifndef BITSHAVE
           if ( ldevice_async .and. docopy ) then
+            call put_timer_start( )
             ncstat = async_netcdf_put_var_rkx_as_r4_device(stream%id,var%id, &
               mixed_1d,stream%istart(1:nd),stream%icount(1:nd))
+            call put_timer_stop( )
           else
 #endif
 #endif
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #ifdef OPENACC
 #ifndef BITSHAVE
           end if
@@ -3183,11 +3278,15 @@ module mod_ncstream
             nd = 4
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #endif
           !@acc call nvtxEndRange
         class is (ncvariable3d_mixed)
@@ -3304,19 +3403,25 @@ module mod_ncstream
             nd = 4
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
 #ifdef OPENACC
 #ifndef BITSHAVE
           if ( ldevice_async .and. docopy ) then
+            call put_timer_start( )
             ncstat = async_netcdf_put_var_rkx_as_r4_device(stream%id,var%id, &
               mixed_1d,stream%istart(1:nd),stream%icount(1:nd))
+            call put_timer_stop( )
           else
 #endif
 #endif
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #ifdef OPENACC
 #ifndef BITSHAVE
           end if
@@ -3415,11 +3520,15 @@ module mod_ncstream
             nd = 5
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #endif
           !@acc call nvtxEndRange
         class is (ncvariable4d_mixed)
@@ -3527,19 +3636,25 @@ module mod_ncstream
             nd = 5
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
 #ifdef OPENACC
 #ifndef BITSHAVE
           if ( ldevice_async .and. docopy ) then
+            call put_timer_start( )
             ncstat = async_netcdf_put_var_rkx_as_r4_device(stream%id,var%id, &
               mixed_1d,stream%istart(1:nd),stream%icount(1:nd))
+            call put_timer_stop( )
           else
 #endif
 #endif
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%realbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #ifdef OPENACC
 #ifndef BITSHAVE
           end if
@@ -3552,17 +3667,25 @@ module mod_ncstream
             stream%istart(1) = stream%irec
             stream%icount(1) = 1
 #ifdef PNETCDF
+            call put_timer_start( )
             ncstat = nf90mpi_put_var_all(stream%id,var%id,var%ival, &
               stream%istart(1:1),stream%icount(1:1))
+            call put_timer_stop( )
 #else
+            call put_timer_start( )
             ncstat = async_netcdf_put_var(stream%id,var%id,var%ival, &
               stream%istart(1:1),stream%icount(1:1))
+            call put_timer_stop( )
 #endif
           else
 #ifdef PNETCDF
+            call put_timer_start( )
             ncstat = nf90mpi_put_var_all(stream%id,var%id,var%ival(1))
+            call put_timer_stop( )
 #else
+            call put_timer_start( )
             ncstat = async_netcdf_put_var(stream%id,var%id,var%ival(1))
+            call put_timer_stop( )
 #endif
           end if
         class is (ncvariable1d_integer)
@@ -3585,11 +3708,15 @@ module mod_ncstream
             nd = 2
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%intbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%intbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #endif
           !@acc call nvtxEndRange
         class is (ncvariable2d_integer)
@@ -3659,11 +3786,15 @@ module mod_ncstream
             nd = 3
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%intbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%intbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #endif
           !@acc call nvtxEndRange
         class is (ncvariable3d_integer)
@@ -3748,11 +3879,15 @@ module mod_ncstream
             nd = 4
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%intbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%intbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #endif
           !@acc call nvtxEndRange
         class is (ncvariable4d_integer)
@@ -3842,11 +3977,15 @@ module mod_ncstream
             nd = 5
           end if
 #ifdef PNETCDF
+          call put_timer_start( )
           ncstat = nf90mpi_put_var_all(stream%id,var%id, &
             buffer%intbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #else
+          call put_timer_start( )
           ncstat = async_netcdf_put_var(stream%id,var%id, &
             buffer%intbuff,stream%istart(1:nd),stream%icount(1:nd))
+          call put_timer_stop( )
 #endif
           !@acc call nvtxEndRange
         class default

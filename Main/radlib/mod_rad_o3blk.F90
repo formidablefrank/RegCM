@@ -508,7 +508,9 @@ module mod_rad_o3blk
         call fatal(__FILE__,__LINE__,'CANNOT READ FROM OZONE FILE')
       end if
     end if
+    call regcm_iotimer_aux_start( )
     iret = nf90_get_var(ncid,icvar,val,istart,icount)
+    call regcm_iotimer_radclim_read_stop( )
     if ( iret /= nf90_noerr ) then
       write (stderr, *) nf90_strerror(iret)
       write (stderr, *) trim(o3filename(iyear))
@@ -539,7 +541,9 @@ module mod_rad_o3blk
       write (stderr, *) trim(vname), ': ', nf90_strerror(iret)
       call fatal(__FILE__,__LINE__,'CANNOT READ FROM OZONE FILE')
     end if
+    call regcm_iotimer_aux_start( )
     iret = nf90_get_var(ncid,icvar,val)
+    call regcm_iotimer_radclim_read_stop( )
     if ( iret /= nf90_noerr ) then
       write (stderr, *) trim(vname), ': ', nf90_strerror(iret)
       call fatal(__FILE__,__LINE__,'CANNOT READ FROM OZONE FILE')
@@ -567,7 +571,9 @@ module mod_rad_o3blk
       write (stderr, *) trim(vname), ': ', nf90_strerror(iret)
       call fatal(__FILE__,__LINE__,'CANNOT READ FROM OZONE FILE')
     end if
+    call regcm_iotimer_aux_start( )
     iret = nf90_get_var(ncid,icvar,val)
+    call regcm_iotimer_radclim_read_stop( )
     if ( iret /= nf90_noerr ) then
       write (stderr, *) trim(vname), ': ', nf90_strerror(iret)
       call fatal(__FILE__,__LINE__,'CANNOT READ FROM OZONE FILE')

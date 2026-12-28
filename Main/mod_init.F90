@@ -23,6 +23,8 @@ module mod_init
   use mod_stdio
   use mod_date
   use mod_runparams
+  use mod_iotimers, only : icbc_wait_walltime, &
+                               async_main_init_io_read_walltime
   use mod_memutil
   use mod_mppparam
   use mod_lm_interface
@@ -80,7 +82,7 @@ module mod_init
     real(rkx) :: zzi, zdgz, zh
     real(rkx), dimension(kzp1) :: ozprnt
     real(rkx), dimension(:,:,:), pointer :: tccn => null( )
-    real(rk8) :: t_io0
+    real(rk8) :: t_io0, t_w0
     real(rk8) :: np, meanz
     real(rk8), dimension(kz) :: gmeanz
 #ifdef DEBUG
@@ -415,9 +417,12 @@ module mod_init
       !
       ! When restarting, read in the data saved from previous run
       !
-      t_io0 = mpi_wtime()
+      t_io0 = io_get_walltime
+      t_w0 = icbc_wait_walltime
       call read_savefile(rcmtimer%idate)
-      init_io_read_walltime = init_io_read_walltime + (mpi_wtime()-t_io0)
+      init_io_read_walltime = init_io_read_walltime + (io_get_walltime-t_io0)
+      async_main_init_io_read_walltime = async_main_init_io_read_walltime + &
+        (io_get_walltime-t_io0) - (icbc_wait_walltime-t_w0)
       !
       ! Comunicate the data to other processors
       !

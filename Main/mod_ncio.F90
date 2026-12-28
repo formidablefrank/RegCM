@@ -22,6 +22,7 @@ module mod_ncio
   use mod_stdio
   use mod_constants
   use netcdf
+  use mpi, only : mpi_wtime
   use mod_runparams
   use mod_dynparam
   use mod_ensemble
@@ -57,6 +58,12 @@ module mod_ncio
   public :: open_clmbc, clmbc_search, close_clmbc, read_clmbc
   public :: fixqcqi, we_have_qc, we_have_qi
   public :: read_ccn, tccn_data
+
+  ! Scratch start time for the data-read timers: each nf90_get_var call in
+  ! read_icbc/read_som adds its own duration to io_get_walltime (mod_runparams).
+  ! Reused across all call sites -- safe since this codebase has no OpenMP
+  ! threading and the timed calls are not reentrant.
+  real(rk8) :: io_t0
 
   integer(ik4) :: ibcin, somin, clmbcin
   integer(ik4) :: istatus
@@ -202,8 +209,13 @@ module mod_ncio
     logical :: has_snow
     logical :: has_dhlake
     logical :: lerror
+    real(rk8) :: dom_t0
+    real(rk8), external :: regcm_nchelper_get_total
 
     call outstream_async_flush()
+    ! DOMAIN_IO_READ_WALLTIME: nf90_get_var time inside mod_nchelper's
+    ! read helpers during this routine.
+    dom_t0 = regcm_nchelper_get_total()
 
     has_snow = .true.
     has_dhlake = .true.
@@ -564,6 +576,7 @@ module mod_ncio
         call getmem(tempwtop,jce1,jce2,ice1,ice2,'read_domain:tempwtop')
       end if
     end if
+    call regcm_iotimer_domain_add(regcm_nchelper_get_total()-dom_t0)
   end subroutine read_domain_info
 
   subroutine read_subdomain_info(ht,lnd,tex,mask,area,xlat,xlon,hlake)
@@ -583,8 +596,11 @@ module mod_ncio
     real(rkx), dimension(:,:,:), pointer, contiguous :: rspace0
     logical :: has_dhlake
     character(len=3) :: sbstring
+    real(rk8) :: dom_t0
+    real(rk8), external :: regcm_nchelper_get_total
 
     call outstream_async_flush()
+    dom_t0 = regcm_nchelper_get_total()
 
     has_dhlake = .true.
     write (sbstring,'(i0.3)') nsg
@@ -701,6 +717,7 @@ module mod_ncio
         end if
       end if
     end if
+    call regcm_iotimer_domain_add(regcm_nchelper_get_total()-dom_t0)
   end subroutine read_subdomain_info
 
   integer(ik4) function clmbc_search(idate)
@@ -844,6 +861,9 @@ module mod_ncio
     icount(1) = jde2-jde1+1
     icount(2) = ide2-ide1+1
     icount(3) = 1
+    ! Tag the advance reads so that the writer thread times its
+    ! nf90_get_var calls under the requesting phase.
+    call regcm_iotimer_set_tag_icbc(io_timing_run_phase)
     call enqueue_icbc_prefetch_read(icbc_ivar(1),icbc_prefetch%ps_flat, &
       istart(1:3),icount(1:3),failed)
     call enqueue_icbc_prefetch_read(icbc_ivar(2),icbc_prefetch%ts_flat, &
@@ -890,6 +910,7 @@ module mod_ncio
       call enqueue_icbc_prefetch_read(icbc_ivar(7),icbc_prefetch%pai_flat, &
         istart,icount,failed)
     end if
+    call regcm_iotimer_clear_tag( )
     if ( failed .and. icbc_prefetch%nitems == 0 ) then
       call release_icbc_prefetch(.false.)
     end if
@@ -922,7 +943,14 @@ module mod_ncio
       return
     end if
 
+    ! The read itself runs on the async worker; the time this rank spends
+    ! blocked until it completes is its read cost. The copy out is unpack.
+    io_t0 = mpi_wtime()
     call async_netcdf_counter_wait(icbc_prefetch%counter,status)
+    io_t0 = mpi_wtime()-io_t0
+    io_get_walltime = io_get_walltime + io_t0
+    ! Kept apart too, so that ASYNC_*_IO_READ_WALLTIME can leave it out.
+    call regcm_iotimer_icbc_wait(io_t0)
     if ( status == nf90_noerr ) then
       ibcrec = icbc_prefetch%record
       call copy_prefetched_icbc(ps,ts,ilnd,u,v,t,qv,qc,qi,pp,ww,pai)
@@ -1624,7 +1652,9 @@ module mod_ncio
       icount(1) = jde2-jde1+1
       icount(2) = ide2-ide1+1
       icount(3) = 1
+      io_t0 = mpi_wtime()
       istatus = nf90_get_var(ibcin,icbc_ivar(1),rspace2,istart(1:3),icount(1:3))
+      io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
       call check_ok(__FILE__,__LINE__,'variable ps read error', 'ICBC FILE')
       if ( ensemble_run ) then
         if ( lperturb_ps ) then
@@ -1638,7 +1668,9 @@ module mod_ncio
       !$acc kernels deviceptr(rspace2)
       ps(jce1:jce2,ice1:ice2) = rspace2(jce1:jce2,ice1:ice2)
       !$acc end kernels
+      io_t0 = mpi_wtime()
       istatus = nf90_get_var(ibcin,icbc_ivar(2),rspace2,istart(1:3),icount(1:3))
+      io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
       call check_ok(__FILE__,__LINE__,'variable ts read error', 'ICBC FILE')
       if ( ensemble_run ) then
         if ( myid == italk ) then
@@ -1663,7 +1695,9 @@ module mod_ncio
       icount(2) = ide2-ide1+1
       icount(3) = kz
       icount(4) = 1
+      io_t0 = mpi_wtime()
       istatus = nf90_get_var(ibcin,icbc_ivar(3),rspace3,istart,icount)
+      io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
       call check_ok(__FILE__,__LINE__,'variable u read error', 'ICBC FILE')
       if ( ensemble_run ) then
         if ( lperturb_u ) then
@@ -1676,7 +1710,9 @@ module mod_ncio
       !$acc kernels deviceptr(rspace3)
       u(jde1:jde2,ide1:ide2,1:kz) = rspace3
       !$acc end kernels
+      io_t0 = mpi_wtime()
       istatus = nf90_get_var(ibcin,icbc_ivar(4),rspace3,istart,icount)
+      io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
       call check_ok(__FILE__,__LINE__,'variable v read error', 'ICBC FILE')
       if ( ensemble_run ) then
         if ( lperturb_v ) then
@@ -1689,7 +1725,9 @@ module mod_ncio
       !$acc kernels deviceptr(rspace3)
       v(jde1:jde2,ide1:ide2,1:kz) = rspace3
       !$acc end kernels
+      io_t0 = mpi_wtime()
       istatus = nf90_get_var(ibcin,icbc_ivar(5),rspace3,istart,icount)
+      io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
       call check_ok(__FILE__,__LINE__,'variable t read error', 'ICBC FILE')
       if ( ensemble_run ) then
         if ( lperturb_t ) then
@@ -1702,7 +1740,9 @@ module mod_ncio
       !$acc kernels deviceptr(rspace3)
       t(jce1:jce2,ice1:ice2,1:kz) = rspace3(jce1:jce2,ice1:ice2,1:kz)
       !$acc end kernels
+      io_t0 = mpi_wtime()
       istatus = nf90_get_var(ibcin,icbc_ivar(6),rspace3,istart,icount)
+      io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
       call check_ok(__FILE__,__LINE__,'variable qx read error', 'ICBC FILE')
       if ( ensemble_run ) then
         if ( lperturb_q ) then
@@ -1717,22 +1757,30 @@ module mod_ncio
       qv(jce1:jce2,ice1:ice2,1:kz) = rspace3(jce1:jce2,ice1:ice2,1:kz)
       !$acc end kernels
       if ( has_qc ) then
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(10),rspace3,istart,icount)
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__,'variable qc read error', 'ICBC FILE')
         qc(jce1:jce2,ice1:ice2,1:kz) = rspace3(jce1:jce2,ice1:ice2,1:kz)
       end if
       if ( has_qi ) then
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(11),rspace3,istart,icount)
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__,'variable qi read error', 'ICBC FILE')
         qi(jce1:jce2,ice1:ice2,1:kz) = rspace3(jce1:jce2,ice1:ice2,1:kz)
       end if
       if ( idynamic == 2 ) then
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(7),rspace3,istart,icount)
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__,'variable pp read error', 'ICBC FILE')
         !$acc kernels deviceptr(rspace3)
         pp(jce1:jce2,ice1:ice2,1:kz) = rspace3(jce1:jce2,ice1:ice2,1:kz)
         !$acc end kernels
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(8),rspace3,istart,icount)
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__,'variable w read error', 'ICBC FILE')
         !$acc kernels deviceptr(rspace3)
         ww(jce1:jce2,ice1:ice2,2:kzp1) = rspace3(jce1:jce2,ice1:ice2,1:kz)
@@ -1743,15 +1791,19 @@ module mod_ncio
         icount(1) = jde2-jde1+1
         icount(2) = ide2-ide1+1
         icount(3) = 1
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(9),rspace2, &
                                istart(1:3),icount(1:3))
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__, &
                       'variable wtop read error', 'ICBC FILE')
         !$acc kernels deviceptr(rspace2)
         ww(jce1:jce2,ice1:ice2,1) = rspace2(jce1:jce2,ice1:ice2)
         !$acc end kernels
       else if ( idynamic == 3 ) then
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(7),rspace3,istart,icount)
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__,'variable pai read error', 'ICBC FILE')
         !$acc kernels deviceptr(rspace3)
         pai(jce1:jce2,ice1:ice2,1:kz) = rspace3(jce1:jce2,ice1:ice2,1:kz)
@@ -1766,8 +1818,10 @@ module mod_ncio
         icount(1) = jx
         icount(2) = iy
         icount(3) = 1
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(1), &
                 rspace2,istart(1:3),icount(1:3))
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__,'variable ps read error', 'ICBC FILE')
         if ( ensemble_run ) then
           if ( lperturb_ps ) then
@@ -1779,8 +1833,10 @@ module mod_ncio
           end if
         end if
         call grid_distribute(rspace2,ps,jce1,jce2,ice1,ice2)
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(2), &
                 rspace2,istart(1:3),icount(1:3))
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__,'variable ts read error', 'ICBC FILE')
         if ( ensemble_run ) then
           if ( myid == italk ) then
@@ -1803,7 +1859,9 @@ module mod_ncio
         icount(2) = iy
         icount(3) = kz
         icount(4) = 1
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(3),rspace3,istart,icount)
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__,'variable u read error', 'ICBC FILE')
         if ( ensemble_run ) then
           if ( lperturb_u ) then
@@ -1815,7 +1873,9 @@ module mod_ncio
           end if
         end if
         call grid_distribute(rspace3,u,jde1,jde2,ide1,ide2,1,kz)
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(4),rspace3,istart,icount)
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__,'variable v read error', 'ICBC FILE')
         if ( ensemble_run ) then
           if ( lperturb_v ) then
@@ -1827,7 +1887,9 @@ module mod_ncio
           end if
         end if
         call grid_distribute(rspace3,v,jde1,jde2,ide1,ide2,1,kz)
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(5),rspace3,istart,icount)
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__,'variable t read error', 'ICBC FILE')
         if ( ensemble_run ) then
           if ( lperturb_t ) then
@@ -1839,7 +1901,9 @@ module mod_ncio
           end if
         end if
         call grid_distribute(rspace3,t,jce1,jce2,ice1,ice2,1,kz)
+        io_t0 = mpi_wtime()
         istatus = nf90_get_var(ibcin,icbc_ivar(6),rspace3,istart,icount)
+        io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
         call check_ok(__FILE__,__LINE__,'variable qx read error', 'ICBC FILE')
         if ( ensemble_run ) then
           if ( lperturb_q ) then
@@ -1853,20 +1917,28 @@ module mod_ncio
         end if
         call grid_distribute(rspace3,qv,jce1,jce2,ice1,ice2,1,kz)
         if ( has_qc ) then
+          io_t0 = mpi_wtime()
           istatus = nf90_get_var(ibcin,icbc_ivar(10),rspace3,istart,icount)
+          io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
           call check_ok(__FILE__,__LINE__,'variable qc read error', 'ICBC FILE')
           call grid_distribute(rspace3,qc,jce1,jce2,ice1,ice2,1,kz)
         end if
         if ( has_qi ) then
+          io_t0 = mpi_wtime()
           istatus = nf90_get_var(ibcin,icbc_ivar(11),rspace3,istart,icount)
+          io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
           call check_ok(__FILE__,__LINE__,'variable qi read error', 'ICBC FILE')
           call grid_distribute(rspace3,qi,jce1,jce2,ice1,ice2,1,kz)
         end if
         if ( idynamic == 2 ) then
+          io_t0 = mpi_wtime()
           istatus = nf90_get_var(ibcin,icbc_ivar(7),rspace3,istart,icount)
+          io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
           call check_ok(__FILE__,__LINE__,'variable pp read error', 'ICBC FILE')
           call grid_distribute(rspace3,pp,jce1,jce2,ice1,ice2,1,kz)
+          io_t0 = mpi_wtime()
           istatus = nf90_get_var(ibcin,icbc_ivar(8),rspace3,istart,icount)
+          io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
           call check_ok(__FILE__,__LINE__,'variable w read error', 'ICBC FILE')
           call grid_distribute(rspace3,tempw,jce1,jce2,ice1,ice2,1,kz)
           ww(jce1:jce2,ice1:ice2,2:kzp1) = tempw(jce1:jce2,ice1:ice2,1:kz)
@@ -1876,14 +1948,18 @@ module mod_ncio
           icount(1) = jx
           icount(2) = iy
           icount(3) = 1
+          io_t0 = mpi_wtime()
           istatus = nf90_get_var(ibcin,icbc_ivar(9),rspace2, &
                                  istart(1:3),icount(1:3))
+          io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
           call check_ok(__FILE__,__LINE__, &
                         'variable wtop read error', 'ICBC FILE')
           call grid_distribute(rspace2,tempwtop,jce1,jce2,ice1,ice2)
           ww(jce1:jce2,ice1:ice2,1) = tempwtop(jce1:jce2,ice1:ice2)
         else if ( idynamic == 3 ) then
+          io_t0 = mpi_wtime()
           istatus = nf90_get_var(ibcin,icbc_ivar(7),rspace3,istart,icount)
+          io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
           call check_ok(__FILE__,__LINE__, &
                         'variable pai read error', 'ICBC FILE')
           call grid_distribute(rspace3,pai,jce1,jce2,ice1,ice2,1,kz)
@@ -1966,8 +2042,10 @@ module mod_ncio
       icount(1) = jci2-jci1
       icount(2) = ici2-ici1
       icount(3) = 1
+      io_t0 = mpi_wtime()
       istatus = nf90_get_var(somin,som_ivar(1),rspacesom, &
               istart(1:3),icount(1:3))
+      io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
       call check_ok(__FILE__,__LINE__,'variable qflx read error', 'SOM FILE')
       qflx(jci1:jci2,ici1:ici2) = rspacesom
       else
@@ -1978,8 +2056,10 @@ module mod_ncio
           icount(1) = jx-3
           icount(2) = iy-3
           icount(3) = 1
+          io_t0 = mpi_wtime()
           istatus = nf90_get_var(somin,som_ivar(1), &
                   rspacesom,istart(1:3),icount(1:3))
+          io_get_walltime = io_get_walltime + (mpi_wtime()-io_t0)
           call check_ok(__FILE__,__LINE__, &
                   'variable qflx read error', 'SOM FILE')
           call grid_distribute(rspacesom,qflx,jci1,jci2,ici1,ici2)

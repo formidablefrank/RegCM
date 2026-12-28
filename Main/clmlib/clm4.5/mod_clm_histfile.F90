@@ -2498,9 +2498,15 @@ module mod_clm_histfile
         end if
 
         ! Write time constant history variables
-#ifdef ASYNC_NETCDF
+        ! Only GPU builds queue CLM history writes. In CPU builds the queued
+        ! host-path writes crash the writer thread (SIGSEGV in nf90_put_var),
+        ! so CLM history is written directly here, as before.
+#if defined(ASYNC_NETCDF) && defined(OPENACC)
         call clm_set_async_writes(.true.)
 #endif
+        ! Tag CLM history writes for CLM_HIST_IO_WRITE_WALLTIME (direct puts
+        ! in mod_clm_nchelper, queued puts in mod_async_netcdf).
+        call regcm_iotimer_set_tag_clm_hist( )
         call htape_timeconst(t, mode='write')
 
         ! Write 3D time constant history variables only to first primary tape
@@ -2516,7 +2522,8 @@ module mod_clm_histfile
         ! Write history time samples
 
         call hfields_write(t, mode='write')
-#ifdef ASYNC_NETCDF
+        call regcm_iotimer_clear_tag( )
+#if defined(ASYNC_NETCDF) && defined(OPENACC)
         call clm_set_async_writes(.false.)
 #endif
 

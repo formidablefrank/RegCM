@@ -28,6 +28,9 @@ module mod_regcm_interface
   use mod_pbl_interface
   use mod_rad_interface
   use mod_runparams
+  use mod_iotimers, only : icbc_wait_walltime, io_aux_run_phase, &
+                               async_main_init_io_read_walltime, &
+                               async_main_run_io_read_walltime
   use mod_mppparam
   use mod_mpmessage
   use mod_ncio
@@ -73,7 +76,7 @@ module mod_regcm_interface
     real(rkx), allocatable, dimension(:,:) :: rcemip_noise
     integer(ik4) :: ierr, k
     real(rkx) :: rnl
-    real(rk8) :: t_io0
+    real(rk8) :: t_io0, t_w0
     real(rk8) :: io_max
     type(mpi_comm) :: fcom
     !
@@ -178,9 +181,16 @@ module mod_regcm_interface
     !
     if ( .not. ifrest ) then
       if ( irceideal /= 1 ) then
-        t_io0 = mpi_wtime()
+        ! Only the nf90_get_var calls inside init_bdy count as read time
+        ! (see io_get_walltime in mod_runparams), not the exchange/couple
+        ! work init_bdy also does.
+        t_io0 = io_get_walltime
+        t_w0 = icbc_wait_walltime
         call init_bdy
-        init_io_read_walltime = init_io_read_walltime + (mpi_wtime()-t_io0)
+        init_io_read_walltime = init_io_read_walltime + (io_get_walltime-t_io0)
+        ! Main thread's own read time, without waits for advance reads.
+        async_main_init_io_read_walltime = async_main_init_io_read_walltime + &
+          (io_get_walltime-t_io0) - (icbc_wait_walltime-t_w0)
       end if
     end if
     !
@@ -222,9 +232,13 @@ module mod_regcm_interface
         end if
         deallocate(rcemip_noise)
       end if
+      call regcm_commtimer_set_output(.true.)
       call output
+      call regcm_commtimer_set_output(.false.)
     else
+      call regcm_commtimer_set_output(.true.)
       call output
+      call regcm_commtimer_set_output(.false.)
       if ( idynamic /= 3 ) call bdyval
     end if
     !
@@ -259,13 +273,14 @@ module mod_regcm_interface
     real(rk8), intent(in) :: timestr   ! starting time-step
     real(rk8), intent(in) :: timeend   ! ending   time-step
     logical :: defer_async_for_bdyin
-    real(rk8) :: t_io0
+    real(rk8) :: t_io0, t_w0
     real(rk8) :: io_max
 
     ! From here on, an actual output-file write timed by
     ! write_record_output_stream (mod_ncout.F90) belongs to
     ! run_io_write_walltime, not init_io_write_walltime.
     io_timing_run_phase = .true.
+    io_aux_run_phase = .true.
 
     do while ( extime >= timestr .and. extime < timeend )
       !
@@ -322,7 +337,9 @@ module mod_regcm_interface
         defer_async_for_bdyin = alarm_in_bdy%act( )
       end if
       if ( defer_async_for_bdyin ) call begin_output_streams_async_batch()
+      call regcm_commtimer_set_output(.true.)
       call output
+      call regcm_commtimer_set_output(.false.)
       !
       ! Boundary code
       !
@@ -332,9 +349,13 @@ module mod_regcm_interface
           ! Read in new boundary conditions
           !
           if ( irceideal /= 1 ) then
-            t_io0 = mpi_wtime()
+            t_io0 = io_get_walltime
+            t_w0 = icbc_wait_walltime
             call bdyin
-            run_io_read_walltime = run_io_read_walltime + (mpi_wtime()-t_io0)
+            run_io_read_walltime = run_io_read_walltime + (io_get_walltime-t_io0)
+            async_main_run_io_read_walltime = &
+              async_main_run_io_read_walltime + &
+              (io_get_walltime-t_io0) - (icbc_wait_walltime-t_w0)
           end if
         end if
         if ( defer_async_for_bdyin ) call end_output_streams_async_batch()

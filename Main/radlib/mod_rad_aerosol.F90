@@ -1585,7 +1585,9 @@ module mod_rad_aerosol
           call outstream_netcdf_lock()
           do n = 1, ntr
             call assignpnt(aerm,pnt,n)
+            call regcm_iotimer_aux_start( )
             ncstatus = nf90_get_var(ncaec,ncaevar(n),aerio,istart,icount)
+            call regcm_iotimer_radclim_read_stop( )
             call check_ok(__FILE__,__LINE__, &
                'Error reading variable '//trim(aerclima_chtr(n))// &
                ' in AE file','AEBC FILE')
@@ -1605,7 +1607,9 @@ module mod_rad_aerosol
         call outstream_netcdf_lock()
         do n = 1, ntr
           call assignpnt(aerm,pnt,n)
+          call regcm_iotimer_aux_start( )
           ncstatus = nf90_get_var(ncaec,ncaevar(n),pnt,istart,icount)
+          call regcm_iotimer_radclim_read_stop( )
           call check_ok(__FILE__,__LINE__, &
              'Error reading variable '//trim(aerclima_chtr(n))// &
              ' in AE file','AEBC FILE')
@@ -1695,7 +1699,9 @@ module mod_rad_aerosol
       call check_ok(__FILE__,__LINE__, &
          'variable time missing attribute calendar '// &
          'in AE file '//trim(aefile),'AEBC FILE')
+      call regcm_iotimer_aux_start( )
       ncstatus = nf90_get_var(ncaec,idtime,xtime)
+      call regcm_iotimer_radclim_read_stop( )
       call check_ok(__FILE__,__LINE__, &
          'Error reading variable time in AE file '//trim(aefile),'AEBC FILE')
       call outstream_netcdf_unlock()
@@ -2177,7 +2183,9 @@ module mod_rad_aerosol
         write (stderr, *) nf90_strerror(iret)
         call fatal(__FILE__,__LINE__,'CANNOT READ FROM AEROPP FILE')
       end if
+      call regcm_iotimer_aux_start( )
       iret = nf90_get_var(ncid,icvar,val)
+      call regcm_iotimer_radclim_read_stop( )
       call outstream_netcdf_unlock()
       if ( iret /= nf90_noerr ) then
         write (stderr, *) nf90_strerror(iret)
@@ -2205,7 +2213,9 @@ module mod_rad_aerosol
         write (stderr, *) nf90_strerror(iret)
         call fatal(__FILE__,__LINE__,'CANNOT READ FROM AEROPPCLIM FILE')
       end if
+      call regcm_iotimer_aux_start( )
       iret = nf90_get_var(ncid,icvar,val,istart,icount)
+      call regcm_iotimer_radclim_read_stop( )
       call outstream_netcdf_unlock()
       if ( iret /= nf90_noerr ) then
         write (stderr, *) nf90_strerror(iret)
@@ -2234,7 +2244,9 @@ module mod_rad_aerosol
         write (stderr, *) nf90_strerror(iret)
         call fatal(__FILE__,__LINE__,'CANNOT READ FROM AEROPPCLIM FILE')
       end if
+      call regcm_iotimer_aux_start( )
       iret = nf90_get_var(ncid,icvar,val,istart,icount)
+      call regcm_iotimer_radclim_read_stop( )
       call outstream_netcdf_unlock()
       if ( iret /= nf90_noerr ) then
         write (stderr, *) nf90_strerror(iret)

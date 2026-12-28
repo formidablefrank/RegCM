@@ -362,9 +362,13 @@ module mod_clm_nchelper
     end if
 #endif
     if ( present(start) .or. present(count) ) then
+      call regcm_iotimer_clm_put_start( )
       clm_put_i4_0d = nf90_put_var(ncid,varid,[values],start,count)
+      call regcm_iotimer_clm_put_stop( )
     else
+      call regcm_iotimer_clm_put_start( )
       clm_put_i4_0d = nf90_put_var(ncid,varid,values)
+      call regcm_iotimer_clm_put_stop( )
     end if
   end function clm_put_i4_0d
 
@@ -388,7 +392,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_i4_1d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -430,7 +436,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_i4_2d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -472,7 +480,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_i4_3d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -514,7 +524,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_i4_4d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -533,9 +545,13 @@ module mod_clm_nchelper
     end if
 #endif
     if ( present(start) .or. present(count) ) then
+      call regcm_iotimer_clm_put_start( )
       clm_put_r4_0d = nf90_put_var(ncid,varid,[values],start,count)
+      call regcm_iotimer_clm_put_stop( )
     else
+      call regcm_iotimer_clm_put_start( )
       clm_put_r4_0d = nf90_put_var(ncid,varid,values)
+      call regcm_iotimer_clm_put_stop( )
     end if
   end function clm_put_r4_0d
 
@@ -559,7 +575,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_r4_1d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -601,7 +619,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_r4_2d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -643,7 +663,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_r4_3d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -685,7 +707,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_r4_4d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -704,9 +728,13 @@ module mod_clm_nchelper
     end if
 #endif
     if ( present(start) .or. present(count) ) then
+      call regcm_iotimer_clm_put_start( )
       clm_put_r8_0d = nf90_put_var(ncid,varid,[values],start,count)
+      call regcm_iotimer_clm_put_stop( )
     else
+      call regcm_iotimer_clm_put_start( )
       clm_put_r8_0d = nf90_put_var(ncid,varid,values)
+      call regcm_iotimer_clm_put_stop( )
     end if
   end function clm_put_r8_0d
 
@@ -730,7 +758,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_r8_1d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -772,7 +802,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_r8_2d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -814,7 +846,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_r8_3d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -856,7 +890,9 @@ module mod_clm_nchelper
       !$acc update host(values)
     end if
 #endif
+    call regcm_iotimer_clm_put_start( )
     clm_put_r8_4d = nf90_put_var(ncid,varid,values,start,count)
+    call regcm_iotimer_clm_put_stop( )
 #ifdef OPENACC
     if ( .not. use_host ) then
       !$acc update device(values)
@@ -996,7 +1032,9 @@ module mod_clm_nchelper
       end if
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(dlen,1,mpi_integer4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1118,7 +1156,9 @@ module mod_clm_nchelper
       if ( dlen /= ival ) clm_check_dimlen = .false.
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(clm_check_dimlen,1,mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1344,7 +1384,9 @@ module mod_clm_nchelper
       clm_check_dim = ( incstat == nf90_noerr )
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(clm_check_dim,1,mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1361,7 +1403,9 @@ module mod_clm_nchelper
       clm_check_var = ( incstat == nf90_noerr )
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(clm_check_var,1,mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1470,12 +1514,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,len(xval),mpi_character,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1492,13 +1540,17 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval)*len(xval), &
                      mpi_character,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1516,13 +1568,17 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = (rval > 0)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,1,mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1541,14 +1597,18 @@ module mod_clm_nchelper
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
       allocate(rval(size(xval)))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = (rval > 0)
       deallocate(rval)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1567,14 +1627,18 @@ module mod_clm_nchelper
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
       allocate(rval(size(xval,1),size(xval,2)))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = (rval > 0)
       deallocate(rval)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1593,14 +1657,18 @@ module mod_clm_nchelper
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
       allocate(rval(size(xval,1),size(xval,2),size(xval,3)))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = (rval > 0)
       deallocate(rval)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1619,14 +1687,18 @@ module mod_clm_nchelper
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
       allocate(rval(size(xval,1),size(xval,2),size(xval,3),size(xval,4)))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = (rval > 0)
       deallocate(rval)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1643,12 +1715,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,1,mpi_integer4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1665,12 +1741,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_integer4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1687,12 +1767,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_integer4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1709,12 +1793,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_integer4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
        call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1731,12 +1819,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_integer4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1753,12 +1845,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,1,mpi_real4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1775,12 +1871,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1797,12 +1897,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1819,12 +1923,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1841,12 +1949,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1863,12 +1975,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,1,mpi_real8,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1885,12 +2001,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real8,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1907,12 +2027,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real8,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1929,12 +2053,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real8,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1951,12 +2079,16 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real8,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -1978,12 +2110,16 @@ module mod_clm_nchelper
       istart(1) = 1
       icount(2) = 1
       icount(1) = len(xval)
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval,istart(1:2),icount(1:2))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,len(xval),mpi_character,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2004,13 +2140,17 @@ module mod_clm_nchelper
         'Error search '//vname//' in file '//trim(ncid%fname))
       istart(1) = nt
       icount(1) = 1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:1),icount(1:1))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = (rval(1) > 0)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,1,mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2035,14 +2175,18 @@ module mod_clm_nchelper
       istart(1) = 1
       icount(2) = 1
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:2),icount(1:2))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = (rval > 0)
       deallocate(rval)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2070,14 +2214,18 @@ module mod_clm_nchelper
       icount(3) = 1
       icount(2) = nv2
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:3),icount(1:3))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = (rval > 0)
       deallocate(rval)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2108,14 +2256,18 @@ module mod_clm_nchelper
       icount(3) = nv3
       icount(2) = nv2
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:4),icount(1:4))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = (rval > 0)
       deallocate(rval)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_logical,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2136,13 +2288,17 @@ module mod_clm_nchelper
         'Error search '//vname//' in file '//trim(ncid%fname))
       istart(1) = nt
       icount(1) = 1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:1),icount(1:1))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = rval(1)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,1,mpi_integer4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2165,12 +2321,16 @@ module mod_clm_nchelper
       istart(1) = 1
       icount(2) = 1
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval,istart(1:2),icount(1:2))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_integer4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2196,12 +2356,16 @@ module mod_clm_nchelper
       icount(3) = 1
       icount(2) = nv2
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval,istart(1:3),icount(1:3))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_integer4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2230,12 +2394,16 @@ module mod_clm_nchelper
       icount(3) = nv3
       icount(2) = nv2
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval,istart(1:4),icount(1:4))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_integer4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2256,13 +2424,17 @@ module mod_clm_nchelper
         'Error search '//vname//' in file '//trim(ncid%fname))
       istart(1) = nt
       icount(1) = 1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:1),icount(1:1))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = rval(1)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,1,mpi_real4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2285,12 +2457,16 @@ module mod_clm_nchelper
       istart(1) = 1
       icount(2) = 1
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval,istart(1:2),icount(1:2))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2316,12 +2492,16 @@ module mod_clm_nchelper
       icount(3) = 1
       icount(2) = nv2
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval,istart(1:3),icount(1:3))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2350,12 +2530,16 @@ module mod_clm_nchelper
       icount(3) = nv3
       icount(2) = nv2
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval,istart(1:4),icount(1:4))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real4,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2376,13 +2560,17 @@ module mod_clm_nchelper
         'Error search '//vname//' in file '//trim(ncid%fname))
       istart(1) = nt
       icount(1) = 1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:1),icount(1:1))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       xval = rval(1)
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,1,mpi_real8,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2405,12 +2593,16 @@ module mod_clm_nchelper
       istart(1) = 1
       icount(2) = 1
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval,istart(1:2),icount(1:2))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real8,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2436,12 +2628,16 @@ module mod_clm_nchelper
       icount(3) = 1
       icount(2) = nv2
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval,istart(1:3),icount(1:3))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real8,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2470,12 +2666,16 @@ module mod_clm_nchelper
       icount(3) = nv3
       icount(2) = nv2
       icount(1) = nv1
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,xval,istart(1:4),icount(1:4))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     end if
     if ( .not. do_parallel_netcdf_in ) then
+      call regcm_commtimer_clm_start( )
       call mpi_bcast(xval,size(xval),mpi_real8,iocpu,procinfo%icomm,mpierr)
+      call regcm_commtimer_clm_read_stop( )
       if ( mpierr /= 0 ) then
         call fatal(__FILE__,__LINE__,'mpi_bcast error.')
       end if
@@ -2497,15 +2697,19 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,   &
                       lval,sg%ic(myid+1),mpi_integer4, &
                       iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_read_stop( )
     xval = (lval > 0)
     deallocate(lval,rval)
   end subroutine clm_readvar_logical_1d_par_sg
@@ -2526,23 +2730,29 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval(:,k),sg%ic,sg%id,mpi_integer4, &
                           lval,sg%ic(myid+1),mpi_integer4,    &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
         xval(:,kk) = (lval > 0)
       end do
     else
       allocate(rval(1,1))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,   &
                           lval,sg%ic(myid+1),mpi_integer4, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
         xval(:,kk) = (lval > 0)
       end do
     end if
@@ -2566,16 +2776,20 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do l = 1, nv3
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval(:,k,l),sg%ic,sg%id,mpi_integer4, &
                             lval,sg%ic(myid+1),mpi_integer4,      &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
           xval(:,kk,ll) = (lval > 0)
         end do
       end do
@@ -2585,9 +2799,11 @@ module mod_clm_nchelper
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,   &
                             lval,sg%ic(myid+1),mpi_integer4, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
           xval(:,kk,ll) = (lval > 0)
         end do
       end do
@@ -2615,7 +2831,9 @@ module mod_clm_nchelper
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
       allocate(rval(sg%ns,size(xval,2),size(xval,3),size(xval,4)))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do n = 1, nv4
@@ -2624,9 +2842,11 @@ module mod_clm_nchelper
           ll = lbound(xval,3)+(l-1)
           do k = 1, nv2
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_scatterv(rval(:,k,l,n),sg%ic,sg%id,mpi_integer4, &
                               lval,sg%ic(myid+1),mpi_integer4,        &
                               iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_read_stop( )
             xval(:,kk,ll,nn) = (lval > 0)
           end do
         end do
@@ -2639,9 +2859,11 @@ module mod_clm_nchelper
           ll = lbound(xval,3)+(l-1)
           do k = 1, nv2
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,   &
                               lval,sg%ic(myid+1),mpi_integer4, &
                               iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_read_stop( )
             xval(:,kk,ll,nn) = (lval > 0)
           end do
         end do
@@ -2663,15 +2885,19 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,   &
                       xval,sg%ic(myid+1),mpi_integer4, &
                       iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_read_stop( )
     deallocate(rval)
   end subroutine clm_readvar_integer_1d_par_sg
 
@@ -2689,22 +2915,28 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval(:,k),sg%ic,sg%id,mpi_integer4,    &
                           xval(:,kk),sg%ic(myid+1),mpi_integer4, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     else
       allocate(rval(1,1))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,         &
                           xval(:,kk),sg%ic(myid+1),mpi_integer4, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     end if
     deallocate(rval)
@@ -2725,16 +2957,20 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do l = 1, nv3
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval(:,k,l),sg%ic,sg%id,mpi_integer4,     &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_integer4, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     else
@@ -2743,9 +2979,11 @@ module mod_clm_nchelper
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,            &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_integer4, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     end if
@@ -2769,7 +3007,9 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do n = 1, nv4
@@ -2778,9 +3018,11 @@ module mod_clm_nchelper
           ll = lbound(xval,3)+(l-1)
           do k = 1, nv2
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_scatterv(rval(:,k,l,n),sg%ic,sg%id,mpi_integer4,      &
                               xval(:,kk,ll,nn),sg%ic(myid+1),mpi_integer4, &
                               iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_read_stop( )
           end do
         end do
       end do
@@ -2792,9 +3034,11 @@ module mod_clm_nchelper
           ll = lbound(xval,3)+(l-1)
           do k = 1, nv2
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,               &
                               xval(:,kk,ll,nn),sg%ic(myid+1),mpi_integer4, &
                               iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_read_stop( )
           end do
         end do
       end do
@@ -2815,15 +3059,19 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_scatterv(rval,sg%ic,sg%id,mpi_real4,   &
                       xval,sg%ic(myid+1),mpi_real4, &
                       iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_read_stop( )
     deallocate(rval)
   end subroutine clm_readvar_real4_1d_par_sg
 
@@ -2860,27 +3108,35 @@ module mod_clm_nchelper
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
       if ( doswitch ) then
+        call regcm_iotimer_aux_start( )
         incstat = nf90_get_var(ncid%ncid,ivarid,sval)
+        call regcm_iotimer_clm_read_stop( )
         rval(:,:) = transpose(sval)
         deallocate(sval)
       else
+        call regcm_iotimer_aux_start( )
         incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+        call regcm_iotimer_clm_read_stop( )
       end if
       call clm_checkncerr(__FILE__,__LINE__, &
          'Error read '//vname//' from file '//trim(ncid%fname))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval(:,k),sg%ic,sg%id,mpi_real4,    &
                           xval(:,kk),sg%ic(myid+1),mpi_real4, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     else
       allocate(rval(1,1))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval,sg%ic,sg%id,mpi_real4,         &
                           xval(:,kk),sg%ic(myid+1),mpi_real4, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     end if
     deallocate(rval)
@@ -2901,16 +3157,20 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do l = 1, nv3
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval(:,k,l),sg%ic,sg%id,mpi_real4,     &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_real4, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     else
@@ -2919,9 +3179,11 @@ module mod_clm_nchelper
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval,sg%ic,sg%id,mpi_real4,            &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_real4, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     end if
@@ -2945,7 +3207,9 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do n = 1, nv4
@@ -2954,9 +3218,11 @@ module mod_clm_nchelper
           ll = lbound(xval,3)+(l-1)
           do k = 1, nv2
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_scatterv(rval(:,k,l,n),sg%ic,sg%id,mpi_real4,      &
                               xval(:,kk,ll,nn),sg%ic(myid+1),mpi_real4, &
                               iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_read_stop( )
           end do
         end do
       end do
@@ -2968,9 +3234,11 @@ module mod_clm_nchelper
           ll = lbound(xval,3)+(l-1)
           do k = 1, nv2
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_scatterv(rval,sg%ic,sg%id,mpi_real4,               &
                               xval(:,kk,ll,nn),sg%ic(myid+1),mpi_real4, &
                               iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_read_stop( )
           end do
         end do
       end do
@@ -2991,15 +3259,19 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_scatterv(rval,sg%ic,sg%id,mpi_real8,   &
                       xval,sg%ic(myid+1),mpi_real8, &
                       iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_read_stop( )
     deallocate(rval)
   end subroutine clm_readvar_real8_1d_par_sg
 
@@ -3036,27 +3308,35 @@ module mod_clm_nchelper
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
       if ( doswitch ) then
+        call regcm_iotimer_aux_start( )
         incstat = nf90_get_var(ncid%ncid,ivarid,sval)
+        call regcm_iotimer_clm_read_stop( )
         rval(:,:) = transpose(sval)
         deallocate(sval)
       else
+        call regcm_iotimer_aux_start( )
         incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+        call regcm_iotimer_clm_read_stop( )
       end if
       call clm_checkncerr(__FILE__,__LINE__, &
          'Error read '//vname//' from file '//trim(ncid%fname))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval(:,k),sg%ic,sg%id,mpi_real8,    &
                           xval(:,kk),sg%ic(myid+1),mpi_real8, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     else
       allocate(rval(1,1))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval,sg%ic,sg%id,mpi_real8,         &
                           xval(:,kk),sg%ic(myid+1),mpi_real8, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     end if
     deallocate(rval)
@@ -3077,16 +3357,20 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do l = 1, nv3
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval(:,k,l),sg%ic,sg%id,mpi_real8,     &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_real8, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     else
@@ -3095,9 +3379,11 @@ module mod_clm_nchelper
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval,sg%ic,sg%id,mpi_real8,            &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_real8, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     end if
@@ -3121,7 +3407,9 @@ module mod_clm_nchelper
       incstat = nf90_inq_varid(ncid%ncid,vname,ivarid)
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error search '//vname//' in file '//trim(ncid%fname))
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval)
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do n = 1, nv4
@@ -3130,9 +3418,11 @@ module mod_clm_nchelper
           ll = lbound(xval,3)+(l-1)
           do k = 1, nv2
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_scatterv(rval(:,k,l,n),sg%ic,sg%id,mpi_real8,      &
                               xval(:,kk,ll,nn),sg%ic(myid+1),mpi_real8, &
                               iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_read_stop( )
           end do
         end do
       end do
@@ -3144,9 +3434,11 @@ module mod_clm_nchelper
           ll = lbound(xval,3)+(l-1)
           do k = 1, nv2
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_scatterv(rval,sg%ic,sg%id,mpi_real8,               &
                               xval(:,kk,ll,nn),sg%ic(myid+1),mpi_real8, &
                               iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_read_stop( )
           end do
         end do
       end do
@@ -3174,15 +3466,19 @@ module mod_clm_nchelper
       istart(1) = 1
       icount(2) = 1
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:2),icount(1:2))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,   &
                       lval,sg%ic(myid+1),mpi_integer4, &
                       iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_read_stop( )
     xval = (lval > 0)
     deallocate(rval,lval)
   end subroutine clm_readrec_logical_1d_par_sg
@@ -3210,21 +3506,27 @@ module mod_clm_nchelper
       icount(3) = 1
       icount(2) = nv2
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:3),icount(1:3))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do k = 1, nv2
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval(:,k),sg%ic,sg%id,mpi_integer4, &
                           lval,sg%ic(myid+1),mpi_integer4,    &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
         xval(:,lbound(xval,2)+(k-1)) = (lval > 0)
       end do
     else
       allocate(rval(1,1))
       do k = 1, nv2
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,   &
                           lval,sg%ic(myid+1),mpi_integer4, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
         xval(:,lbound(xval,2)+(k-1)) = (lval > 0)
       end do
     end if
@@ -3257,14 +3559,18 @@ module mod_clm_nchelper
       icount(3) = nv3
       icount(2) = nv2
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:4),icount(1:4))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
           'Error read '//vname//' from file '//trim(ncid%fname))
       do l = 1, nv3
         do k = 1, nv2
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval(:,k,l),sg%ic,sg%id,mpi_integer4, &
                             lval,sg%ic(myid+1),mpi_integer4,      &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
           xval(:,lbound(xval,2)+(k-1),lbound(xval,3)+(l-1)) = (lval > 0)
         end do
       end do
@@ -3272,9 +3578,11 @@ module mod_clm_nchelper
       allocate(rval(1,1,1))
       do l = 1, nv3
         do k = 1, nv2
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,   &
                             lval,sg%ic(myid+1),mpi_integer4, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
           xval(:,lbound(xval,2)+(k-1),lbound(xval,3)+(l-1)) = (lval > 0)
         end do
       end do
@@ -3300,15 +3608,19 @@ module mod_clm_nchelper
       istart(1) = 1
       icount(2) = 1
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:2),icount(1:2))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,   &
                       xval,sg%ic(myid+1),mpi_integer4, &
                       iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_read_stop( )
     deallocate(rval)
   end subroutine clm_readrec_integer_1d_par_sg
 
@@ -3333,22 +3645,28 @@ module mod_clm_nchelper
       icount(3) = 1
       icount(2) = nv2
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:3),icount(1:3))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval(:,k),sg%ic,sg%id,mpi_integer4,    &
                           xval(:,kk),sg%ic(myid+1),mpi_integer4, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     else
       allocate(rval(1,1))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,         &
                           xval(:,kk),sg%ic(myid+1),mpi_integer4, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     end if
     deallocate(rval)
@@ -3378,16 +3696,20 @@ module mod_clm_nchelper
       icount(3) = nv3
       icount(2) = nv2
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:4),icount(1:4))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do l = 1, nv3
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval(:,k,l),sg%ic,sg%id,mpi_integer4,     &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_integer4, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     else
@@ -3396,9 +3718,11 @@ module mod_clm_nchelper
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval,sg%ic,sg%id,mpi_integer4,            &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_integer4, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     end if
@@ -3423,15 +3747,19 @@ module mod_clm_nchelper
       istart(1) = 1
       icount(2) = 1
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:2),icount(1:2))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_scatterv(rval,sg%ic,sg%id,mpi_real4,   &
                       xval,sg%ic(myid+1),mpi_real4, &
                       iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_read_stop( )
     deallocate(rval)
   end subroutine clm_readrec_real4_1d_par_sg
 
@@ -3456,22 +3784,28 @@ module mod_clm_nchelper
       icount(3) = 1
       icount(2) = nv2
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:3),icount(1:3))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval(:,k),sg%ic,sg%id,mpi_real4,    &
                           xval(:,kk),sg%ic(myid+1),mpi_real4, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     else
       allocate(rval(1,1))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval,sg%ic,sg%id,mpi_real4,         &
                           xval(:,kk),sg%ic(myid+1),mpi_real4, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     end if
     deallocate(rval)
@@ -3501,16 +3835,20 @@ module mod_clm_nchelper
       icount(3) = nv3
       icount(2) = nv2
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:4),icount(1:4))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do l = 1, nv3
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval(:,k,l),sg%ic,sg%id,mpi_real4,     &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_real4, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     else
@@ -3519,9 +3857,11 @@ module mod_clm_nchelper
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval,sg%ic,sg%id,mpi_real4,            &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_real4, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     end if
@@ -3546,15 +3886,19 @@ module mod_clm_nchelper
       istart(1) = 1
       icount(2) = 1
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:2),icount(1:2))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_scatterv(rval,sg%ic,sg%id,mpi_real8,   &
                       xval,sg%ic(myid+1),mpi_real8, &
                       iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_read_stop( )
     deallocate(rval)
   end subroutine clm_readrec_real8_1d_par_sg
 
@@ -3579,22 +3923,28 @@ module mod_clm_nchelper
       icount(3) = 1
       icount(2) = nv2
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:3),icount(1:3))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval(:,k),sg%ic,sg%id,mpi_real8,    &
                           xval(:,kk),sg%ic(myid+1),mpi_real8, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     else
       allocate(rval(1,1))
       do k = 1, nv2
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_scatterv(rval,sg%ic,sg%id,mpi_real8,         &
                           xval(:,kk),sg%ic(myid+1),mpi_real8, &
                           iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_read_stop( )
       end do
     end if
     deallocate(rval)
@@ -3624,16 +3974,20 @@ module mod_clm_nchelper
       icount(3) = nv3
       icount(2) = nv2
       icount(1) = sg%ns
+      call regcm_iotimer_aux_start( )
       incstat = nf90_get_var(ncid%ncid,ivarid,rval,istart(1:4),icount(1:4))
+      call regcm_iotimer_clm_read_stop( )
       call clm_checkncerr(__FILE__,__LINE__, &
         'Error read '//vname//' from file '//trim(ncid%fname))
       do l = 1, nv3
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval(:,k,l),sg%ic,sg%id,mpi_real8,     &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_real8, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     else
@@ -3642,9 +3996,11 @@ module mod_clm_nchelper
         ll = lbound(xval,3)+(l-1)
         do k = 1, nv2
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_scatterv(rval,sg%ic,sg%id,mpi_real8,            &
                             xval(:,kk,ll),sg%ic(myid+1),mpi_real8, &
                             iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_read_stop( )
         end do
       end do
     end if
@@ -3662,7 +4018,9 @@ module mod_clm_nchelper
     if ( ivarid < 0 ) then
       incstat = nf90_enotvar
     else
+      call regcm_iotimer_clm_put_start( )
       incstat = nf90_put_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_put_stop( )
     end if
     call clm_checkncerr(__FILE__,__LINE__, &
       'Error write '//vname//' to file '//trim(ncid%fname))
@@ -3679,7 +4037,9 @@ module mod_clm_nchelper
     if ( ivarid < 0 ) then
       incstat = nf90_enotvar
     else
+      call regcm_iotimer_clm_put_start( )
       incstat = nf90_put_var(ncid%ncid,ivarid,xval)
+      call regcm_iotimer_clm_put_stop( )
     end if
     call clm_checkncerr(__FILE__,__LINE__, &
       'Error write '//vname//' to file '//trim(ncid%fname))
@@ -4566,8 +4926,10 @@ module mod_clm_nchelper
     else
       allocate(lval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,sg%ic(myid+1),mpi_logical, &
                      lval,sg%ic,sg%id,mpi_logical,iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -4607,8 +4969,10 @@ module mod_clm_nchelper
     end if
     do k = 1, nv1
       kk = lbound(xval,2)+(k-1)
+      call regcm_commtimer_clm_start( )
       call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_logical, &
                        lval,sg%ic,sg%id,mpi_logical,iocpu,sg%icomm,mpierr)
+      call regcm_commtimer_clm_gather_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if
@@ -4654,8 +5018,10 @@ module mod_clm_nchelper
       nn = lbound(xval,3)+(n-1)
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_logical,    &
                          lval,sg%ic,sg%id,mpi_logical,iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -4706,8 +5072,10 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn,ll),sg%ic(myid+1),mpi_logical,    &
                            lval,sg%ic,sg%id,mpi_logical,iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -4746,9 +5114,11 @@ module mod_clm_nchelper
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,sg%ic(myid+1),mpi_integer4, &
                      rval,sg%ic,sg%id,mpi_integer4,   &
                      iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -4774,9 +5144,11 @@ module mod_clm_nchelper
       allocate(rval(sg%ns,nv1))
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_integer4, &
                          rval(:,k),sg%ic,sg%id,mpi_integer4,    &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -4788,9 +5160,11 @@ module mod_clm_nchelper
       allocate(rval(1,1))
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_integer4, &
                          rval,sg%ic,sg%id,mpi_integer4,         &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -4816,9 +5190,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_integer4, &
                            rval(:,k,n),sg%ic,sg%id,mpi_integer4,     &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -4833,9 +5209,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_integer4, &
                            rval,sg%ic,sg%id,mpi_integer4,            &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -4866,9 +5244,11 @@ module mod_clm_nchelper
           nn = lbound(xval,3)+(n-1)
           do k = 1, nv1
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_gatherv(xval(:,kk,nn,ll),sg%ic(myid+1),mpi_integer4, &
                              rval(:,k,n,l),sg%ic,sg%id,mpi_integer4,      &
                              iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_gather_stop( )
             if ( mpierr /= mpi_success ) then
               call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
             end if
@@ -4886,9 +5266,11 @@ module mod_clm_nchelper
           nn = lbound(xval,3)+(n-1)
           do k = 1, nv1
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_gatherv(xval(:,kk,nn,ll),sg%ic(myid+1),mpi_integer4, &
                              rval,sg%ic,sg%id,mpi_integer4,               &
                              iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_gather_stop( )
             if ( mpierr /= mpi_success ) then
               call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
             end if
@@ -4913,9 +5295,11 @@ module mod_clm_nchelper
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,sg%ic(myid+1),mpi_real4, &
                      rval,sg%ic,sg%id,mpi_real4,   &
                      iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -4953,9 +5337,11 @@ module mod_clm_nchelper
       end if
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_real4, &
                          rval(:,k),sg%ic,sg%id,mpi_real4,    &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -4975,9 +5361,11 @@ module mod_clm_nchelper
       allocate(rval(1,1))
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_real4, &
                          rval,sg%ic,sg%id,mpi_real4,         &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -5003,9 +5391,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_real4, &
                            rval(:,k,n),sg%ic,sg%id,mpi_real4,     &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -5020,9 +5410,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_real4, &
                            rval,sg%ic,sg%id,mpi_real4,            &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -5053,9 +5445,11 @@ module mod_clm_nchelper
           nn = lbound(xval,3)+(n-1)
           do k = 1, nv1
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_gatherv(xval(:,kk,nn,ll),sg%ic(myid+1),mpi_real4, &
                              rval(:,k,n,l),sg%ic,sg%id,mpi_real4,      &
                              iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_gather_stop( )
             if ( mpierr /= mpi_success ) then
               call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
             end if
@@ -5073,9 +5467,11 @@ module mod_clm_nchelper
           nn = lbound(xval,3)+(n-1)
           do k = 1, nv1
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_gatherv(xval(:,kk,nn,ll),sg%ic(myid+1),mpi_real4, &
                              rval(:,k,n,l),sg%ic,sg%id,mpi_real4,      &
                              iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_gather_stop( )
             if ( mpierr /= mpi_success ) then
               call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
             end if
@@ -5100,9 +5496,11 @@ module mod_clm_nchelper
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,sg%ic(myid+1),mpi_real8, &
                      rval,sg%ic,sg%id,mpi_real8,   &
                      iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -5141,9 +5539,11 @@ module mod_clm_nchelper
       end if
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_real8, &
                          rval(:,k),sg%ic,sg%id,mpi_real8,    &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -5163,9 +5563,11 @@ module mod_clm_nchelper
       allocate(rval(1,1))
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_real8, &
                          rval,sg%ic,sg%id,mpi_real8,         &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -5191,9 +5593,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_real8, &
                            rval(:,k,n),sg%ic,sg%id,mpi_real8,     &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -5208,9 +5612,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_real8, &
                            rval,sg%ic,sg%id,mpi_real8,            &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -5241,9 +5647,11 @@ module mod_clm_nchelper
           nn = lbound(xval,3)+(n-1)
           do k = 1, nv1
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_gatherv(xval(:,kk,nn,ll),sg%ic(myid+1),mpi_real8, &
                              rval(:,k,n,l),sg%ic,sg%id,mpi_real8,      &
                              iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_gather_stop( )
             if ( mpierr /= mpi_success ) then
               call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
             end if
@@ -5261,9 +5669,11 @@ module mod_clm_nchelper
           nn = lbound(xval,3)+(n-1)
           do k = 1, nv1
             kk = lbound(xval,2)+(k-1)
+            call regcm_commtimer_clm_start( )
             call mpi_gatherv(xval(:,kk,nn,ll),sg%ic(myid+1),mpi_real8, &
                              rval,sg%ic,sg%id,mpi_real8,               &
                              iocpu,sg%icomm,mpierr)
+            call regcm_commtimer_clm_gather_stop( )
             if ( mpierr /= mpi_success ) then
               call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
             end if
@@ -5292,9 +5702,11 @@ module mod_clm_nchelper
     else
       allocate(lval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,sg%ic(myid+1),mpi_logical, &
                      lval,sg%ic,sg%id,mpi_logical,   &
                      iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -5339,9 +5751,11 @@ module mod_clm_nchelper
     end if
     do k = 1, nv1
       kk = lbound(xval,2)+(k-1)
+      call regcm_commtimer_clm_start( )
       call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_logical, &
                        lval,sg%ic,sg%id,mpi_logical,   &
                        iocpu,sg%icomm,mpierr)
+      call regcm_commtimer_clm_gather_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if
@@ -5394,9 +5808,11 @@ module mod_clm_nchelper
       nn = lbound(xval,3)+(n-1)
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_logical, &
                          lval,sg%ic,sg%id,mpi_logical,            &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -5443,9 +5859,11 @@ module mod_clm_nchelper
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,sg%ic(myid+1),mpi_integer4, &
                      rval,sg%ic,sg%id,mpi_integer4,   &
                      iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -5476,9 +5894,11 @@ module mod_clm_nchelper
       allocate(rval(sg%ns,nv1))
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_integer4, &
                          rval(:,k),sg%ic,sg%id,mpi_integer4,    &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -5496,9 +5916,11 @@ module mod_clm_nchelper
       allocate(rval(1,1))
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_integer4, &
                          rval,sg%ic,sg%id,mpi_integer4,         &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -5525,9 +5947,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_integer4, &
                            rval(:,k,n),sg%ic,sg%id,mpi_integer4,     &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -5550,9 +5974,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_integer4, &
                            rval,sg%ic,sg%id,mpi_integer4,            &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -5578,9 +6004,11 @@ module mod_clm_nchelper
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,sg%ic(myid+1),mpi_real4, &
                      rval,sg%ic,sg%id,mpi_real4,   &
                      iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -5620,9 +6048,11 @@ module mod_clm_nchelper
       allocate(rval(sg%ns,nv1))
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_real4, &
                          rval(:,k),sg%ic,sg%id,mpi_real4,    &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -5648,9 +6078,11 @@ module mod_clm_nchelper
       allocate(rval(1,1))
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_real4, &
                          rval,sg%ic,sg%id,mpi_real4,         &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -5678,9 +6110,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_real4, &
                            rval(:,k,n),sg%ic,sg%id,mpi_real4,     &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -5711,9 +6145,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_real4, &
                            rval,sg%ic,sg%id,mpi_real4,            &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -5739,9 +6175,11 @@ module mod_clm_nchelper
     else
       allocate(rval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,sg%ic(myid+1),mpi_real8, &
                      rval,sg%ic,sg%id,mpi_real8,   &
                      iocpu,sg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -5788,9 +6226,11 @@ module mod_clm_nchelper
       allocate(rval(sg%ns,nv1))
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_real8, &
                          rval(:,k),sg%ic,sg%id,mpi_real8,    &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -5816,9 +6256,11 @@ module mod_clm_nchelper
       allocate(rval(1,1))
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk),sg%ic(myid+1),mpi_real8, &
                          rval,sg%ic,sg%id,mpi_real8,         &
                          iocpu,sg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -5846,9 +6288,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_real8, &
                            rval(:,k,n),sg%ic,sg%id,mpi_real8,     &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -5879,9 +6323,11 @@ module mod_clm_nchelper
         nn = lbound(xval,3)+(n-1)
         do k = 1, nv1
           kk = lbound(xval,2)+(k-1)
+          call regcm_commtimer_clm_start( )
           call mpi_gatherv(xval(:,kk,nn),sg%ic(myid+1),mpi_real8, &
                            rval,sg%ic,sg%id,mpi_real8,            &
                            iocpu,sg%icomm,mpierr)
+          call regcm_commtimer_clm_gather_stop( )
           if ( mpierr /= mpi_success ) then
             call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
           end if
@@ -5908,9 +6354,11 @@ module mod_clm_nchelper
     else
       allocate(lval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,gg%gc(myid+1),mpi_logical, &
                      lval,gg%gc,gg%gd,mpi_logical,   &
                      iocpu,gg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -5957,9 +6405,11 @@ module mod_clm_nchelper
     end if
     do k = 1, nv1
       kk = lbound(xval,2)+(k-1)
+      call regcm_commtimer_clm_start( )
       call mpi_gatherv(xval(:,kk),gg%gc(myid+1),mpi_logical, &
                        lval,gg%gc,gg%gd,mpi_logical,   &
                        iocpu,gg%icomm,mpierr)
+      call regcm_commtimer_clm_gather_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if
@@ -6013,9 +6463,11 @@ module mod_clm_nchelper
       ll = lbound(xval,3)+(l-1)
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk,ll),gg%gc(myid+1),mpi_logical, &
                          lval,gg%gc,gg%gd,mpi_logical,            &
                          iocpu,gg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -6065,9 +6517,11 @@ module mod_clm_nchelper
     else
       allocate(ival(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,gg%gc(myid+1),mpi_integer4, &
                      ival,gg%gc,gg%gd,mpi_integer4,   &
                      iocpu,gg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -6110,9 +6564,11 @@ module mod_clm_nchelper
     end if
     do k = 1, nv1
       kk = lbound(xval,2)+(k-1)
+      call regcm_commtimer_clm_start( )
       call mpi_gatherv(xval(:,kk),gg%gc(myid+1),mpi_integer4, &
                        ival,gg%gc,gg%gd,mpi_integer4,         &
                        iocpu,gg%icomm,mpierr)
+      call regcm_commtimer_clm_gather_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if
@@ -6162,9 +6618,11 @@ module mod_clm_nchelper
       ll = lbound(xval,3)+(l-1)
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk,ll),gg%gc(myid+1),mpi_integer4, &
                          ival,gg%gc,gg%gd,mpi_integer4,            &
                          iocpu,gg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -6210,9 +6668,11 @@ module mod_clm_nchelper
     else
       allocate(ival(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,gg%gc(myid+1),mpi_real4, &
                      ival,gg%gc,gg%gd,mpi_real4,   &
                      iocpu,gg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -6255,9 +6715,11 @@ module mod_clm_nchelper
     end if
     do k = 1, nv1
       kk = lbound(xval,2)+(k-1)
+      call regcm_commtimer_clm_start( )
       call mpi_gatherv(xval(:,kk),gg%gc(myid+1),mpi_real4, &
                        ival,gg%gc,gg%gd,mpi_real4,         &
                        iocpu,gg%icomm,mpierr)
+      call regcm_commtimer_clm_gather_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if
@@ -6307,9 +6769,11 @@ module mod_clm_nchelper
       ll = lbound(xval,3)+(l-1)
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk,ll),gg%gc(myid+1),mpi_real4, &
                          ival,gg%gc,gg%gd,mpi_real4,            &
                          iocpu,gg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -6355,9 +6819,11 @@ module mod_clm_nchelper
     else
       allocate(ival(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,gg%gc(myid+1),mpi_real8, &
                      ival,gg%gc,gg%gd,mpi_real8,   &
                      iocpu,gg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -6400,9 +6866,11 @@ module mod_clm_nchelper
     end if
     do k = 1, nv1
       kk = lbound(xval,2)+(k-1)
+      call regcm_commtimer_clm_start( )
       call mpi_gatherv(xval(:,kk),gg%gc(myid+1),mpi_real8, &
                        ival,gg%gc,gg%gd,mpi_real8,         &
                        iocpu,gg%icomm,mpierr)
+      call regcm_commtimer_clm_gather_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if
@@ -6452,9 +6920,11 @@ module mod_clm_nchelper
       ll = lbound(xval,3)+(l-1)
       do k = 1, nv1
         kk = lbound(xval,2)+(k-1)
+        call regcm_commtimer_clm_start( )
         call mpi_gatherv(xval(:,kk,ll),gg%gc(myid+1),mpi_real8, &
                          ival,gg%gc,gg%gd,mpi_real8,            &
                          iocpu,gg%icomm,mpierr)
+        call regcm_commtimer_clm_gather_stop( )
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
         end if
@@ -6501,9 +6971,11 @@ module mod_clm_nchelper
     else
       allocate(lval(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,gg%gc(myid+1),mpi_logical, &
                      lval,gg%gc,gg%gd,mpi_logical,   &
                      iocpu,gg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -6550,9 +7022,11 @@ module mod_clm_nchelper
     else
       allocate(ival(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,gg%gc(myid+1),mpi_integer4, &
                      ival,gg%gc,gg%gd,mpi_integer4,   &
                      iocpu,gg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -6598,9 +7072,11 @@ module mod_clm_nchelper
     end if
     do k = 1, nv1
       kk = lbound(xval,2)+(k-1)
+      call regcm_commtimer_clm_start( )
       call mpi_gatherv(xval(:,kk),gg%gc(myid+1),mpi_logical, &
                        lval,gg%gc,gg%gd,mpi_logical,         &
                        iocpu,gg%icomm,mpierr)
+      call regcm_commtimer_clm_gather_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if
@@ -6653,9 +7129,11 @@ module mod_clm_nchelper
     end if
     do k = 1, nv1
       kk = lbound(xval,2)+(k-1)
+      call regcm_commtimer_clm_start( )
       call mpi_gatherv(xval(:,kk),gg%gc(myid+1),mpi_integer4, &
                        ival,gg%gc,gg%gd,mpi_integer4,         &
                        iocpu,gg%icomm,mpierr)
+      call regcm_commtimer_clm_gather_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if
@@ -6701,9 +7179,11 @@ module mod_clm_nchelper
     else
       allocate(ival(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,gg%gc(myid+1),mpi_real4, &
                      ival,gg%gc,gg%gd,mpi_real4,   &
                      iocpu,gg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -6749,9 +7229,11 @@ module mod_clm_nchelper
     end if
     do k = 1, nv1
       kk = lbound(xval,2)+(k-1)
+      call regcm_commtimer_clm_start( )
       call mpi_gatherv(xval(:,kk),gg%gc(myid+1),mpi_real4, &
                        ival,gg%gc,gg%gd,mpi_real4,         &
                        iocpu,gg%icomm,mpierr)
+      call regcm_commtimer_clm_gather_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if
@@ -6797,9 +7279,11 @@ module mod_clm_nchelper
     else
       allocate(ival(1))
     end if
+    call regcm_commtimer_clm_start( )
     call mpi_gatherv(xval,gg%gc(myid+1),mpi_real8, &
                      ival,gg%gc,gg%gd,mpi_real8,   &
                      iocpu,gg%icomm,mpierr)
+    call regcm_commtimer_clm_gather_stop( )
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
@@ -6845,9 +7329,11 @@ module mod_clm_nchelper
     end if
     do k = 1, nv1
       kk = lbound(xval,2)+(k-1)
+      call regcm_commtimer_clm_start( )
       call mpi_gatherv(xval(:,kk),gg%gc(myid+1),mpi_real8, &
                        ival,gg%gc,gg%gd,mpi_real8,         &
                        iocpu,gg%icomm,mpierr)
+      call regcm_commtimer_clm_gather_stop( )
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if

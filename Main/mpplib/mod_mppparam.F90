@@ -49,6 +49,22 @@ module mod_mppparam
   integer(ik4), public, parameter :: iocpu = 0 ! The id of the cpu doing I/O
   integer(ik4), public, parameter :: italk = 0 ! Who is doing the print ?
 
+  ! Wall-clock time (seconds, mpi_wtime) accumulated across the whole run,
+  ! spent only in calls that actually move data between ranks or block
+  ! waiting for another rank (gatherv/scatterv/bcast/allreduce/gather/
+  ! allgather/neighbor_alltoallv/isend/irecv/waitall/sendrecv/barrier).
+  ! Deliberately excludes: the local pack/unpack loops that surround many
+  ! of these calls in this file (e.g. real8_2d_do_sub_collect's loops into
+  ! r8vector2 before mpi_gatherv and out of r8vector1 after it) -- only the
+  ! call statement itself is timed, not the marshaling around it; and
+  ! one-time topology/setup calls (mpi_cart_*, mpi_comm_rank/dup/size/
+  ! free/split_type) since those aren't per-timestep communication cost.
+  ! comm_t0 is a scratch var reused across all call sites -- safe since
+  ! this codebase has no OpenMP threading (grep confirms zero !$OMP
+  ! directives) and none of the wrapped calls are reentrant/recursive.
+  real(rk8), public :: comm_walltime = d_zero
+  real(rk8) :: comm_t0
+
 #ifdef MPI_SERIAL
   include 'mpif.h'
   integer(ik4) mpi_status_ignore(mpi_status_size)
@@ -649,7 +665,9 @@ module mod_mppparam
   subroutine bcast_logical(lval)
     implicit none
     logical, intent(inout) :: lval
+    comm_t0 = mpi_wtime()
     call mpi_bcast(lval,1,mpi_logical,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -660,7 +678,9 @@ module mod_mppparam
   subroutine bcast_int4(ival)
     implicit none
     integer(ik4), intent(inout) :: ival
+    comm_t0 = mpi_wtime()
     call mpi_bcast(ival,1,mpi_integer4,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -671,7 +691,9 @@ module mod_mppparam
   subroutine bcast_int8(ival)
     implicit none
     integer(ik8), intent(inout) :: ival
+    comm_t0 = mpi_wtime()
     call mpi_bcast(ival,1,mpi_integer8,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -682,7 +704,9 @@ module mod_mppparam
   subroutine bcast_real4(rval)
     implicit none
     real(rk4), intent(inout) :: rval
+    comm_t0 = mpi_wtime()
     call mpi_bcast(rval,1,mpi_real4,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -693,7 +717,9 @@ module mod_mppparam
   subroutine bcast_real8(rval)
     implicit none
     real(rk8), intent(inout) :: rval
+    comm_t0 = mpi_wtime()
     call mpi_bcast(rval,1,mpi_real8,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -705,7 +731,9 @@ module mod_mppparam
   subroutine bcast_real16(rval)
     implicit none
     real(rk16), intent(inout) :: rval
+    comm_t0 = mpi_wtime()
     call mpi_bcast(rval,1,mpi_real16,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -717,7 +745,9 @@ module mod_mppparam
   subroutine bcast_arr_logical(lval)
     implicit none
     logical, dimension(:), intent(inout) :: lval
+    comm_t0 = mpi_wtime()
     call mpi_bcast(lval,size(lval),mpi_logical,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -729,7 +759,9 @@ module mod_mppparam
     implicit none
     character(len=*), intent(inout) :: cval
     integer(ik4), intent(in) :: is
+    comm_t0 = mpi_wtime()
     call mpi_bcast(cval,is,mpi_character,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -741,7 +773,9 @@ module mod_mppparam
     implicit none
     character(len=*), intent(inout), dimension(:) :: cval
     integer(ik4), intent(in) :: is
+    comm_t0 = mpi_wtime()
     call mpi_bcast(cval,is*size(cval),mpi_character,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -752,7 +786,9 @@ module mod_mppparam
   subroutine bcast_arr_int4(ival)
     implicit none
     integer(ik4), dimension(:), intent(inout) :: ival
+    comm_t0 = mpi_wtime()
     call mpi_bcast(ival,size(ival),mpi_integer4,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -763,7 +799,9 @@ module mod_mppparam
   subroutine bcast_arr_int8(ival)
     implicit none
     integer(rk8), dimension(:), intent(inout) :: ival
+    comm_t0 = mpi_wtime()
     call mpi_bcast(ival,size(ival),mpi_integer8,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -774,7 +812,9 @@ module mod_mppparam
   subroutine bcast_arr_real4(rval)
     implicit none
     real(rk4), dimension(:), intent(inout) :: rval
+    comm_t0 = mpi_wtime()
     call mpi_bcast(rval,size(rval),mpi_real4,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -785,7 +825,9 @@ module mod_mppparam
   subroutine bcast_arr_real8(rval)
     implicit none
     real(rk8), dimension(:), intent(inout) :: rval
+    comm_t0 = mpi_wtime()
     call mpi_bcast(rval,size(rval),mpi_real8,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -796,8 +838,10 @@ module mod_mppparam
   subroutine bcast_matr_real8(rval)
     implicit none
     real(rk8), dimension(:,:), intent(inout) :: rval
+    comm_t0 = mpi_wtime()
     call mpi_bcast(rval,size(rval,1)*size(rval,2), &
                    mpi_real8,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -808,8 +852,10 @@ module mod_mppparam
   subroutine bcast_matr_real4(rval)
     implicit none
     real(rk4), dimension(:,:), intent(inout) :: rval
+    comm_t0 = mpi_wtime()
     call mpi_bcast(rval,size(rval,1)*size(rval,2), &
                    mpi_real4,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -840,7 +886,9 @@ module mod_mppparam
     implicit none
     logical, intent(in) :: rlval
     logical, intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_logical,mpi_lor,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -853,7 +901,9 @@ module mod_mppparam
     implicit none
     real(rk16), intent(in) :: rlval
     real(rk16), intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_real16,mpi_sum,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -866,7 +916,9 @@ module mod_mppparam
     implicit none
     real(rk8), intent(in) :: rlval
     real(rk8), intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_real8,mpi_sum,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -878,7 +930,9 @@ module mod_mppparam
     implicit none
     real(rk4), intent(in) :: rlval
     real(rk4), intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_real4,mpi_sum,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -890,7 +944,9 @@ module mod_mppparam
     implicit none
     real(rk8), intent(in) :: rlval
     real(rk8), intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_real8,mpi_max,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -902,7 +958,9 @@ module mod_mppparam
     implicit none
     real(rk4), intent(in) :: rlval
     real(rk4), intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_real4,mpi_max,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -914,7 +972,9 @@ module mod_mppparam
     implicit none
     integer(ik4), intent(in) :: rlval
     integer(ik4), intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_integer4,mpi_max,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -930,7 +990,9 @@ module mod_mppparam
     integer(ik4) :: i
     !$acc data copyin(rlval(1:elem)) copyout(rtval(1:elem))
     !$acc host_data use_device(rlval,rtval)
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,elem,mpi_real8,mpi_sum,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -951,7 +1013,9 @@ module mod_mppparam
     integer(ik4) :: i
     !$acc data copyin(rlval(1:elem)) copyout(rtval(1:elem))
     !$acc host_data use_device(rlval,rtval)
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,elem,mpi_real4,mpi_sum,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -968,7 +1032,9 @@ module mod_mppparam
     implicit none
     real(rk8), intent(in) :: rlval
     real(rk8), intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_real8,mpi_sum,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -981,7 +1047,9 @@ module mod_mppparam
     implicit none
     real(rk4), intent(in) :: rlval
     real(rk4), intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_real4,mpi_sum,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
     end if
@@ -992,7 +1060,9 @@ module mod_mppparam
     implicit none
     real(rk8), intent(in) :: rlval
     real(rk8), intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_real8,mpi_min,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -1004,7 +1074,9 @@ module mod_mppparam
     implicit none
     real(rk4), intent(in) :: rlval
     real(rk4), intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_real4,mpi_min,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -1016,7 +1088,9 @@ module mod_mppparam
     implicit none
     integer(ik4), intent(in) :: rlval
     integer(ik4), intent(out) :: rtval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(rlval,rtval,1,mpi_integer4,mpi_min,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -1028,7 +1102,9 @@ module mod_mppparam
     implicit none
     integer(ik4), intent(in) :: ilval
     integer(ik4), intent(out) :: itval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(ilval,itval,1,mpi_integer4,mpi_sum,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -1040,8 +1116,10 @@ module mod_mppparam
     implicit none
     integer(ik4), dimension(:), intent(in) :: ilval
     integer(ik4), dimension(:), intent(out) :: itval
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(ilval,itval,size(itval),mpi_integer4, &
                        mpi_sum,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -1055,8 +1133,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: isize, icpu, itag
     logical, dimension(isize), intent(in) :: lval
     type(mpi_requsest), intent(out) :: req
+    comm_t0 = mpi_wtime()
     call mpi_isend(lval,isize,mpi_logical,icpu,itag, &
                   cartesian_communicator,req,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       write(stderr, *) 'At line :', itag
@@ -1070,8 +1150,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: isize, icpu, itag
     integer(ik4), dimension(isize), intent(in) :: ival
     type(mpi_request), intent(out) :: req
+    comm_t0 = mpi_wtime()
     call mpi_isend(ival,isize,mpi_integer4,icpu,itag, &
                   cartesian_communicator,req,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       write(stderr, *) 'At line :', itag
@@ -1085,8 +1167,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: isize, icpu, itag
     real(rk4), dimension(isize), intent(in) :: rval
     type(mpi_request), intent(out) :: req
+    comm_t0 = mpi_wtime()
     call mpi_isend(rval,isize,mpi_real4,icpu,itag, &
                   cartesian_communicator,req,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       write(stderr, *) 'At line :', itag
@@ -1100,8 +1184,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: isize, icpu, itag
     real(rk8), dimension(isize), intent(in) :: rval
     type(mpi_request), intent(out) :: req
+    comm_t0 = mpi_wtime()
     call mpi_isend(rval,isize,mpi_real8,icpu,itag, &
                   cartesian_communicator,req,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       write(stderr, *) 'At line :', itag
@@ -1115,8 +1201,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: isize, icpu, itag
     logical, dimension(isize), intent(out) :: lval
     type(mpi_request), intent(out) :: req
+    comm_t0 = mpi_wtime()
     call mpi_irecv(lval,isize,mpi_logical,icpu,itag, &
                    cartesian_communicator,req,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       write(stderr, *) 'At line :', itag
@@ -1130,8 +1218,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: isize, icpu, itag
     integer(ik4), dimension(isize), intent(out) :: ival
     type(mpi_request), intent(out) :: req
+    comm_t0 = mpi_wtime()
     call mpi_irecv(ival,isize,mpi_integer4,icpu,itag, &
                    cartesian_communicator,req,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       write(stderr, *) 'At line :', itag
@@ -1145,8 +1235,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: isize, icpu, itag
     real(rk4), dimension(isize), intent(out) :: rval
     type(mpi_request), intent(out) :: req
+    comm_t0 = mpi_wtime()
     call mpi_irecv(rval,isize,mpi_real4,icpu,itag, &
                    cartesian_communicator,req,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       write(stderr, *) 'At line :', itag
@@ -1160,8 +1252,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: isize, icpu, itag
     real(rk8), dimension(isize), intent(out) :: rval
     type(mpi_request), intent(out) :: req
+    comm_t0 = mpi_wtime()
     call mpi_irecv(rval,isize,mpi_real8,icpu,itag, &
                    cartesian_communicator,req,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       write(stderr, *) 'At line :', itag
@@ -1177,15 +1271,19 @@ module mod_mppparam
     real(rk8), dimension(isize), intent(in) :: rv1
     real(rk8), dimension(isize), intent(inout) :: rv2
     type(mpi_request), intent(out) :: srq, rrq
+    comm_t0 = mpi_wtime()
     call mpi_irecv(rv2,isize,mpi_real8,icpu,tag1, &
                    cartesian_communicator,rrq,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_irecv error.')
     end if
 #endif
+    comm_t0 = mpi_wtime()
     call mpi_isend(rv1,isize,mpi_real8,icpu,tag2, &
                   cartesian_communicator,srq,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_isend error.')
@@ -1199,15 +1297,19 @@ module mod_mppparam
     real(rk4), dimension(isize), intent(in) :: rv1
     real(rk4), dimension(isize), intent(inout) :: rv2
     type(mpi_request), intent(out) :: srq, rrq
+    comm_t0 = mpi_wtime()
     call mpi_irecv(rv2,isize,mpi_real4,icpu,tag1, &
                    cartesian_communicator,rrq,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_irecv error.')
     end if
 #endif
+    comm_t0 = mpi_wtime()
     call mpi_isend(rv1,isize,mpi_real4,icpu,tag2, &
                   cartesian_communicator,srq,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_isend error.')
@@ -1220,9 +1322,11 @@ module mod_mppparam
     real(rk8), pointer, contiguous, dimension(:), intent(in) :: rv1
     real(rk8), pointer, contiguous, dimension(:), intent(inout) :: rv2
     integer(ik4), intent(in) :: isize, icpu1, icpu2, itag
+    comm_t0 = mpi_wtime()
     call mpi_sendrecv(rv1,isize,mpi_real8,icpu1,itag, &
                       rv2,isize,mpi_real8,icpu2,itag, &
                       cartesian_communicator,mpi_status_ignore,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       write(stderr, *) 'At line :', itag
@@ -1236,9 +1340,11 @@ module mod_mppparam
     real(rk4), pointer, contiguous, dimension(:), intent(in) :: rv1
     real(rk4), pointer, contiguous, dimension(:), intent(inout) :: rv2
     integer(ik4), intent(in) :: isize, icpu1, icpu2, itag
+    comm_t0 = mpi_wtime()
     call mpi_sendrecv(rv1,isize,mpi_real4,icpu1,itag, &
                       rv2,isize,mpi_real4,icpu2,itag, &
                       cartesian_communicator,mpi_status_ignore,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       write(stderr, *) 'At line :', itag
@@ -1793,8 +1899,10 @@ module mod_mppparam
     window(2) = window(1)+isize-1
     window(3) = j1
     window(4) = window(3)+jsize-1
+    comm_t0 = mpi_wtime()
     call mpi_gather(window,4,mpi_integer4, &
                     windows,4,mpi_integer4,ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gather error.')
@@ -1839,8 +1947,10 @@ module mod_mppparam
         iboffset = iboffset + (w4-w3+1)*(w2-w1+1)
       end do
     end if
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(r8vector1,wincount,windispl,mpi_real8, &
                       r8vector2,tsize,mpi_real8,ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -1882,8 +1992,10 @@ module mod_mppparam
       end do
     end if
     !$acc host_data use_device(r4vector1,r4vector2)
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(r4vector1,wincount,windispl,mpi_real4, &
                       r4vector2,tsize,mpi_real4,ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -1921,8 +2033,10 @@ module mod_mppparam
         end do
       end do
     end if
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(i4vector1,wincount,windispl,mpi_integer4, &
                       i4vector2,tsize,mpi_integer4,ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -1961,8 +2075,10 @@ module mod_mppparam
         end do
       end do
     end if
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(lvector1,wincount,windispl,mpi_logical, &
                       lvector2,tsize,mpi_logical,ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -2188,8 +2304,10 @@ module mod_mppparam
         iboffset = iboffset + (nnsg)*(w4-w3+1)*(w2-w1+1)
       end do
     end if
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(r8vector1,wincount,windispl,mpi_real8, &
                       r8vector2,tsize,mpi_real8,ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -2245,8 +2363,10 @@ module mod_mppparam
       end do
     end if
     !$acc host_data use_device(r4vector1,r4vector2)
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(r4vector1,wincount,windispl,mpi_real4, &
                       r4vector2,tsize,mpi_real4,ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -2300,8 +2420,10 @@ module mod_mppparam
         end do
       end do
     end if
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(i4vector1,wincount,windispl,mpi_integer4, &
                       i4vector2,tsize,mpi_integer4,ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -2362,8 +2484,10 @@ module mod_mppparam
         end do
       end do
     end if
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(lvector1,wincount,windispl,mpi_logical, &
                       lvector2,tsize,mpi_logical,ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -2504,9 +2628,12 @@ module mod_mppparam
       r8vector2(ib) = ml(j,i)
     end do
     !$acc host_data use_device(r8vector2,r8vector1)
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(r8vector2,tsize,mpi_real8, &
                      r8vector1,wincount,windispl,mpi_real8, &
                      ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
+    call regcm_commtimer_add_gather(mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -2549,9 +2676,12 @@ module mod_mppparam
       r4vector2(ib) = ml(j,i)
     end do
     !$acc host_data use_device(r4vector2,r4vector1)
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(r4vector2,tsize,mpi_real4, &
                      r4vector1,wincount,windispl,mpi_real4, &
                      ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
+    call regcm_commtimer_add_gather(mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -2595,9 +2725,12 @@ module mod_mppparam
         ib = ib + 1
       end do
     end do
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(i4vector2,tsize,mpi_integer4, &
                      i4vector1,wincount,windispl,mpi_integer4, &
                      ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
+    call regcm_commtimer_add_gather(mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
@@ -2636,9 +2769,12 @@ module mod_mppparam
         ib = ib + 1
       end do
     end do
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(lvector2,tsize,mpi_logical, &
                      lvector1,wincount,windispl,mpi_logical, &
                      ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
+    call regcm_commtimer_add_gather(mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
@@ -2887,19 +3023,40 @@ module mod_mppparam
     integer(ik4), intent(in) :: j1, j2, i1, i2, tsize
     integer(ik4) :: ib, i, j, n, icpu
     integer(ik4) :: w1, w2, w3, w4, iboffset
+    ! Plain serial loops, not do concurrent: r8vector1/r8vector2 are
+    ! module-level buffers reused across back-to-back glb_c2l_ss calls
+    ! (xlat, then xlon, then topo, then area, ...). Under nvhpc 25.11's
+    ! do-concurrent-to-GPU codegen, the host-side mpi_gatherv call right
+    ! after the pack loop can read a stale/partially-written buffer if the
+    ! GPU kernel isn't synchronized back to host first -- confirmed via
+    ! direct instrumentation (mdsub%xlon correct going in, adomain%xlon
+    ! wrong coming out of this exact call chain, xlat unaffected, nvhpc
+    ! 26.3 compiles the identical loop correctly). One-time domain-setup
+    ! collection, not a per-timestep loop, so negligible runtime cost.
     if ( nproc == 1 ) then
-      do concurrent ( n = 1:nnsg, j = j1:j2, i = i1:i2 )
-        mg(n,j,i) = ml(n,j,i)
+      do i = i1, i2
+        do j = j1, j2
+          do n = 1, nnsg
+            mg(n,j,i) = ml(n,j,i)
+          end do
+        end do
       end do
       return
     end if
-    do concurrent ( n = 1:nnsg, j = j1:j2, i = i1:i2 )
-      ib = (i-i1)*(nnsg)*(j2-j1+1) + (j-j1)*(nnsg) + n
-      r8vector2(ib) = ml(n,j,i)
+    do i = i1, i2
+      do j = j1, j2
+        do n = 1, nnsg
+          ib = (i-i1)*(nnsg)*(j2-j1+1) + (j-j1)*(nnsg) + n
+          r8vector2(ib) = ml(n,j,i)
+        end do
+      end do
     end do
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(r8vector2,tsize,mpi_real8, &
                      r8vector1,wincount,windispl,mpi_real8, &
                      ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
+    call regcm_commtimer_add_gather(mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
@@ -2913,9 +3070,13 @@ module mod_mppparam
         w2 = window(2)
         w3 = window(3)
         w4 = window(4)
-        do concurrent ( n = 1:nnsg, j = w3:w4, i = w1:w2 )
-          ib = iboffset + (i-w1)*(nnsg)*(w4-w3+1) + (j-w3)*(nnsg) + n
-          mg(n,j,i) = r8vector1(ib)
+        do i = w1, w2
+          do j = w3, w4
+            do n = 1, nnsg
+              ib = iboffset + (i-w1)*(nnsg)*(w4-w3+1) + (j-w3)*(nnsg) + n
+              mg(n,j,i) = r8vector1(ib)
+            end do
+          end do
         end do
         iboffset = iboffset + (nnsg)*(w4-w3+1)*(w2-w1+1)
       end do
@@ -2941,9 +3102,12 @@ module mod_mppparam
       r4vector2(ib) = ml(n,j,i)
     end do
     !$acc host_data use_device(r4vector2,r4vector1)
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(r4vector2,tsize,mpi_real4, &
                      r4vector1,wincount,windispl,mpi_real4, &
                      ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
+    call regcm_commtimer_add_gather(mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -2989,9 +3153,12 @@ module mod_mppparam
         end do
       end do
     end do
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(i4vector2,tsize,mpi_integer4, &
                      i4vector1,wincount,windispl,mpi_integer4, &
                      ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
+    call regcm_commtimer_add_gather(mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
@@ -3034,9 +3201,12 @@ module mod_mppparam
         end do
       end do
     end do
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(lvector2,tsize,mpi_logical, &
                      lvector1,wincount,windispl,mpi_logical, &
                      ccio,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
+    call regcm_commtimer_add_gather(mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
@@ -3213,8 +3383,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdatax,rdatax)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real8, &
         rdatax, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3236,8 +3408,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdatay,rdatay)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real8, &
         rdatay, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3307,8 +3481,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdatax,rdatax)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real8, &
         rdatax, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3330,8 +3506,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdatay,rdatay)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real8, &
         rdatay, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3400,8 +3578,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdatax,rdatax)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real8, &
         rdatax, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3423,8 +3603,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdatay,rdatay)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real8, &
         rdatay, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3491,8 +3673,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdatax,rdatax)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real4, &
         rdatax, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3514,8 +3698,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdatay,rdatay)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real4, &
         rdatay, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3585,8 +3771,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdatax,rdatax)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real4, &
         rdatax, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3608,8 +3796,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdatay,rdatay)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real4, &
         rdatay, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3678,8 +3868,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdatax,rdatax)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real4, &
         rdatax, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3701,8 +3893,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdatay,rdatay)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real4, &
         rdatay, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3765,8 +3959,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, sizey, sizey ]
     displs = [ 0, sizex, 2*sizex, 2*sizex+sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real8, &
         rdata, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -3854,8 +4050,10 @@ module mod_mppparam
     counts = [ sizex, sizex, sizey, sizey ]
     displs = [ 0, sizex, 2*sizex, 2*sizex+sizey ]
     !$acc host_data use_device(sdata,rdata)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real8, &
         rdata, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -3928,8 +4126,10 @@ module mod_mppparam
     counts = [ sizex, sizex, sizey, sizey ]
     displs = [ 0, sizex, 2*sizex, 2*sizex+sizey ]
     !$acc host_data use_device(sdata,rdata)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real8, &
         rdata, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -4000,8 +4200,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, sizey, sizey ]
     displs = [ 0, sizex, 2*sizex, 2*sizex+sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real4, &
         rdata, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -4089,8 +4291,10 @@ module mod_mppparam
     counts = [ sizex, sizex, sizey, sizey ]
     displs = [ 0, sizex, 2*sizex, 2*sizex+sizey ]
     !$acc host_data use_device(sdata,rdata)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real4, &
         rdata, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -4163,8 +4367,10 @@ module mod_mppparam
     counts = [ sizex, sizex, sizey, sizey ]
     displs = [ 0, sizex, 2*sizex, 2*sizex+sizey ]
     !$acc host_data use_device(sdata,rdata)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real4, &
         rdata, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -4222,8 +4428,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real8, &
         rdata, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -4289,8 +4497,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdata,rdata)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real8, &
         rdata, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -4351,8 +4561,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real8, &
         rdata, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -4424,8 +4636,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real4, &
         rdata, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -4491,8 +4705,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdata,rdata)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real4, &
         rdata, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -4553,8 +4769,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real4, &
         rdata, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -4626,8 +4844,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real8, &
         rdata, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -4693,8 +4913,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdata,rdata)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real8, &
         rdata, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -4754,8 +4976,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real8, &
         rdata, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -4827,8 +5051,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real4, &
         rdata, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -4894,8 +5120,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdata,rdata)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real4, &
         rdata, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -4955,8 +5183,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdata, counts, displs, mpi_real4, &
         rdata, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -5039,8 +5269,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdatax,rdatax)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real8, &
         rdatax, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -5070,8 +5302,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdatay,rdatay)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real8, &
         rdatay, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -5138,8 +5372,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdatax,rdatax)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real8, &
         rdatax, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -5172,8 +5408,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdatay,rdatay)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real8, &
         rdatay, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -5246,8 +5484,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real8, &
         rdatax, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -5291,8 +5531,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real8, &
         rdatay, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -5362,8 +5604,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdatax,rdatax)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real4, &
         rdatax, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -5393,8 +5637,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdatay,rdatay)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real4, &
         rdatay, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -5461,8 +5707,10 @@ module mod_mppparam
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
     !$acc host_data use_device(sdatax,rdatax)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real4, &
         rdatax, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -5495,8 +5743,10 @@ module mod_mppparam
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
     !$acc host_data use_device(sdatay,rdatay)
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real4, &
         rdatay, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -5569,8 +5819,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real4, &
         rdatax, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -5614,8 +5866,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real4, &
         rdatay, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -5683,8 +5937,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real8, &
         rdatax, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -5716,8 +5972,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real8, &
         rdatay, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -5786,8 +6044,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real8, &
         rdatax, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -5825,8 +6085,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real8, &
         rdatay, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -5902,8 +6164,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real8, &
         rdatax, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -5947,8 +6211,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real8, &
         rdatay, counts, displs, mpi_real8, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -6016,8 +6282,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real4, &
         rdatax, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -6049,8 +6317,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real4, &
         rdatay, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -6119,8 +6389,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real4, &
         rdatax, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -6158,8 +6430,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real4, &
         rdatay, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -6235,8 +6509,10 @@ module mod_mppparam
 
     counts = [ sizex, sizex, 0, 0 ]
     displs = [ 0, sizex, 2*sizex, 2*sizex ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatax, counts, displs, mpi_real4, &
         rdatax, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -6280,8 +6556,10 @@ module mod_mppparam
 
     counts = [ 0, 0, sizey, sizey ]
     displs = [ 0, 0, 0, sizey ]
+    comm_t0 = mpi_wtime()
     call mpi_neighbor_alltoallv(sdatay, counts, displs, mpi_real4, &
         rdatay, counts, displs, mpi_real4, cartesian_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_neighbor_alltoallv error.')
@@ -6700,7 +6978,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(16,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -7233,7 +7513,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(16,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -7845,7 +8127,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(16,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -8376,7 +8660,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(16,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -8925,7 +9211,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(16,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -9541,7 +9829,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(16,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -9879,7 +10169,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(8,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -10177,7 +10469,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(8,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -10519,7 +10813,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(8,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -10816,7 +11112,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(8,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -11122,7 +11420,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(8,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -11464,7 +11764,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(8,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -11657,7 +11959,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -11824,7 +12128,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -12014,7 +12320,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -12175,7 +12483,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -12346,7 +12656,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -12536,7 +12848,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -12699,7 +13013,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -12871,7 +13187,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -13062,7 +13380,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -13225,7 +13545,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -13397,7 +13719,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -13588,7 +13912,9 @@ module mod_mppparam
 
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -13802,7 +14128,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -14040,7 +14368,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -14294,7 +14624,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -14524,7 +14856,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -14761,7 +15095,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -15016,7 +15352,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -15244,7 +15582,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -15476,7 +15816,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -15731,7 +16073,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -15958,7 +16302,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -16190,7 +16536,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -16445,7 +16793,9 @@ module mod_mppparam
     end if
     if ( irc /= 0 ) then
       ipos = 1
+      comm_t0 = mpi_wtime()
       call mpi_waitall(6,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -16573,7 +16923,9 @@ module mod_mppparam
         ipos = ipos + ksize
       end if
       if ( irc /= 0 ) then
+        comm_t0 = mpi_wtime()
         call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+        comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -16670,7 +17022,9 @@ module mod_mppparam
         ipos = ipos + ksize
       end if
       if ( irc /= 0 ) then
+        comm_t0 = mpi_wtime()
         call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+        comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
         if ( mpierr /= mpi_success ) then
           call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -16741,7 +17095,9 @@ module mod_mppparam
       ipos = ipos + ksize
     end if
     if ( irc /= 0 ) then
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -16811,7 +17167,9 @@ module mod_mppparam
       ipos = ipos + ksize
     end if
     if ( irc /= 0 ) then
+      comm_t0 = mpi_wtime()
       call mpi_waitall(4,req,mpi_statuses_ignore,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_waitall error.')
@@ -16857,7 +17215,9 @@ module mod_mppparam
     b(1,iy-1) = b(2,iy-2)
     b(jx,iy) = b(jx-2,iy-2)
     b(jx-1,iy-1) = b(jx-2,iy-2)
+    comm_t0 = mpi_wtime()
     call mpi_bcast(b,iy*jx,mpi_real8,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -16885,7 +17245,9 @@ module mod_mppparam
     b(1,iy-1) = b(2,iy-2)
     b(jx,iy) = b(jx-2,iy-2)
     b(jx-1,iy-1) = b(jx-2,iy-2)
+    comm_t0 = mpi_wtime()
     call mpi_bcast(b,iy*jx,mpi_real4,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -16899,7 +17261,9 @@ module mod_mppparam
     real(rk8), pointer, contiguous, dimension(:,:), intent(in) :: a
     real(rk8), pointer, contiguous, dimension(:,:), intent(inout) :: b
     call grid_collect(a,b,i1,i2,j1,j2)
+    comm_t0 = mpi_wtime()
     call mpi_bcast(b,product(shape(b)),mpi_real8,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -16913,7 +17277,9 @@ module mod_mppparam
     real(rk4), pointer, contiguous, dimension(:,:), intent(in) :: a
     real(rk4), pointer, contiguous, dimension(:,:), intent(inout) :: b
     call grid_collect(a,b,i1,i2,j1,j2)
+    comm_t0 = mpi_wtime()
     call mpi_bcast(b,product(shape(b)),mpi_real4,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_bcast error.')
@@ -17608,8 +17974,10 @@ module mod_mppparam
     real(rk8), intent(in) :: f_sub
     real(rk8), dimension(1) :: tmp
     tmp(1) = f_sub
+    comm_t0 = mpi_wtime()
     call mpi_gather(tmp,      1,mpi_real8, &
                     f_collect,1,mpi_real8,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) THEN
       call fatal(__FILE__,__LINE__,'error in mpi_gather!!')
@@ -17623,8 +17991,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: i_sub
     integer(ik4), dimension(1) :: tmp
     tmp(1) = i_sub
+    comm_t0 = mpi_wtime()
     call mpi_gather(tmp,      1,mpi_integer4, &
                     i_collect,1,mpi_integer4,iocpu,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) THEN
       call fatal(__FILE__,__LINE__,'error in mpi_gather!!')
@@ -17638,8 +18008,10 @@ module mod_mppparam
     real(rk8), intent(in) :: f_sub
     real(rk8), dimension(1) :: tmp
     tmp(1) = f_sub
+    comm_t0 = mpi_wtime()
     call mpi_allgather(tmp,      1,mpi_real8, &
                        f_collect,1,mpi_real8,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) THEN
       call fatal(__FILE__,__LINE__,'error in mpi_allgather!!')
@@ -17653,8 +18025,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: i_sub
     integer(ik4), dimension(1) :: tmp
     tmp(1) = i_sub
+    comm_t0 = mpi_wtime()
     call mpi_allgather(tmp,      1,mpi_integer4, &
                        i_collect,1,mpi_integer4,mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) THEN
       call fatal(__FILE__,__LINE__,'error in mpi_allgather!!')
@@ -18280,7 +18654,9 @@ module mod_mppparam
 
   subroutine allsync
     implicit none
+    comm_t0 = mpi_wtime()
     call mpi_barrier(mycomm,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_barrier error.')
@@ -18295,9 +18671,11 @@ module mod_mppparam
     integer(ik4) :: linp, nrem, np, ntotg
     integer(ik4), dimension(1) :: tmp
     tmp(1) = ncart_tot_g
+    comm_t0 = mpi_wtime()
     call mpi_allgather(tmp,1,mpi_integer4,                   &
                        cl%cartesian_npoint_g,1,mpi_integer4, &
                        cartesian_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allgather error.')
@@ -18334,9 +18712,11 @@ module mod_mppparam
     end do
     if ( nsg > 1 ) then
       tmp(1) = ncart_tot_sg
+      comm_t0 = mpi_wtime()
       call mpi_allgather(tmp,1,mpi_integer4,                    &
                          cl%cartesian_npoint_sg,1,mpi_integer4, &
                          cartesian_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_allgather error.')
@@ -18610,17 +18990,21 @@ module mod_mppparam
     if ( nval > 0 ) then
       call mypack(cl,matrix,lvector1)
     end if
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(lvector1,nval,mpi_logical,                             &
                      lvector2,cl%cartesian_npoint_sg,cl%cartesian_displ_sg, &
                      mpi_logical,ccio,cartesian_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
 #endif
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(lvector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                       mpi_logical,vector,npt,mpi_logical,              &
                       iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -18640,18 +19024,22 @@ module mod_mppparam
       call myunpack(cl,vector,matrix)
       return
     end if
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(vector,npt,mpi_logical,                          &
                      lvector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                      mpi_logical,iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
 #endif
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(lvector2,cl%cartesian_npoint_sg,   &
                       cl%cartesian_displ_sg,mpi_logical, &
                       lvector1,nval,mpi_logical,         &
                       ccio,cartesian_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -18677,17 +19065,21 @@ module mod_mppparam
     if ( nval > 0 ) then
       call mypack(cl,matrix,i4vector1)
     end if
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(i4vector1,nval,mpi_integer4,                            &
                      i4vector2,cl%cartesian_npoint_sg,cl%cartesian_displ_sg, &
                      mpi_integer4,ccio,cartesian_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
 #endif
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(i4vector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                       mpi_integer4,vector,npt,mpi_integer4,             &
                       iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -18707,18 +19099,22 @@ module mod_mppparam
       call myunpack(cl,vector,matrix)
       return
     end if
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(vector,npt,mpi_integer4,                          &
                      i4vector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                      mpi_integer4,iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
 #endif
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(i4vector2,cl%cartesian_npoint_sg,   &
                       cl%cartesian_displ_sg,mpi_integer4, &
                       i4vector1,nval,mpi_integer4,        &
                       ccio,cartesian_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -18746,17 +19142,21 @@ module mod_mppparam
       if ( nval > 0 ) then
         call mypack(cl,matrix,r8vector1,k)
       end if
+      comm_t0 = mpi_wtime()
       call mpi_gatherv(r8vector1,nval,mpi_real8,                               &
                        r8vector2,cl%cartesian_npoint_sg,cl%cartesian_displ_sg, &
                        mpi_real8,ccio,cartesian_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if
 #endif
+      comm_t0 = mpi_wtime()
       call mpi_scatterv(r8vector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                         mpi_real8,vector(:,k),npt,mpi_real8,              &
                         iocpu,cl%linear_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -18784,9 +19184,11 @@ module mod_mppparam
         call mypack(cl,matrix,r4vector1,k)
       end if
       !$acc host_data use_device(r4vector1,r4vector2)
+      comm_t0 = mpi_wtime()
       call mpi_gatherv(r4vector1,nval,mpi_real4,                               &
                        r4vector2,cl%cartesian_npoint_sg,cl%cartesian_displ_sg, &
                        mpi_real4,ccio,cartesian_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
       !$acc end host_data
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
@@ -18794,9 +19196,11 @@ module mod_mppparam
       end if
 #endif
       !$acc host_data use_device(r4vector2,vector)
+      comm_t0 = mpi_wtime()
       call mpi_scatterv(r4vector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                         mpi_real4,vector(:,k),npt,mpi_real4,              &
                         iocpu,cl%linear_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
       !$acc end host_data
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
@@ -18821,18 +19225,22 @@ module mod_mppparam
       return
     end if
     do k = 1, nlev
+      comm_t0 = mpi_wtime()
       call mpi_gatherv(vector(:,k),npt,mpi_real8,                        &
                        r8vector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                        mpi_real8,iocpu,cl%linear_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
       end if
 #endif
+      comm_t0 = mpi_wtime()
       call mpi_scatterv(r8vector2,cl%cartesian_npoint_sg, &
                         cl%cartesian_displ_sg,mpi_real8,  &
                         r8vector1,nval,mpi_real8,         &
                         ccio,cartesian_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -18860,9 +19268,11 @@ module mod_mppparam
     !$acc data create(r4vector1,r4vector2)
     do k = 1, nlev
       !$acc host_data use_device(vector,r4vector2)
+      comm_t0 = mpi_wtime()
       call mpi_gatherv(vector(:,k),npt,mpi_real4,                        &
                        r4vector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                        mpi_real4,iocpu,cl%linear_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
       !$acc end host_data
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
@@ -18870,10 +19280,12 @@ module mod_mppparam
       end if
 #endif
       !$acc host_data use_device(r4vector2,r4vector1)
+      comm_t0 = mpi_wtime()
       call mpi_scatterv(r4vector2,cl%cartesian_npoint_sg, &
                         cl%cartesian_displ_sg,mpi_real4,  &
                         r4vector1,nval,mpi_real4,         &
                         ccio,cartesian_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
       !$acc end host_data
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
@@ -18902,17 +19314,21 @@ module mod_mppparam
     if ( nval > 0 ) then
       call mypack(cl,matrix,r8vector1)
     end if
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(r8vector1,nval,mpi_real8,                               &
                      r8vector2,cl%cartesian_npoint_sg,cl%cartesian_displ_sg, &
                      mpi_real8,ccio,cartesian_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
 #endif
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(r8vector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                       mpi_real8,vector,npt,mpi_real8,                   &
                       iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -18937,9 +19353,11 @@ module mod_mppparam
       call mypack(cl,matrix,r4vector1)
     end if
     !$acc host_data use_device(r4vector1,r4vector2)
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(r4vector1,nval,mpi_real4,                               &
                      r4vector2,cl%cartesian_npoint_sg,cl%cartesian_displ_sg, &
                      mpi_real4,ccio,cartesian_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -18947,9 +19365,11 @@ module mod_mppparam
     end if
 #endif
     !$acc host_data use_device(r4vector2,vector)
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(r4vector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                       mpi_real4,vector,npt,mpi_real4,                   &
                       iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -18971,18 +19391,22 @@ module mod_mppparam
       call myunpack(cl,vector,matrix)
       return
     end if
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(vector,npt,mpi_real8,                             &
                      r8vector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                      mpi_real8,iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
     end if
 #endif
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(r8vector2,cl%cartesian_npoint_sg, &
                       cl%cartesian_displ_sg,mpi_real8,  &
                       r8vector1,nval,mpi_real8,         &
                       ccio,cartesian_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -19007,9 +19431,11 @@ module mod_mppparam
     end if
     !$acc data create(r4vector1,r4vector2)
     !$acc host_data use_device(vector,r4vector2)
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(vector,npt,mpi_real4,                             &
                      r4vector2,cl%linear_npoint_sg,cl%linear_displ_sg, &
                      mpi_real4,iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -19017,10 +19443,12 @@ module mod_mppparam
     end if
 #endif
     !$acc host_data use_device(r4vector2,r4vector1)
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(r4vector2,cl%cartesian_npoint_sg, &
                       cl%cartesian_displ_sg,mpi_real4,  &
                       r4vector1,nval,mpi_real4,         &
                       ccio,cartesian_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -19097,9 +19525,11 @@ module mod_mppparam
     call subgrid_collect(matrix,global_lsubgrid,jci1,jci2,ici1,ici2)
     call mypack_global(cl,global_lsubgrid,lvector1)
     npt  = cl%linear_npoint_sg(myid+1)
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(lvector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                       mpi_logical,vector,npt,mpi_logical,              &
                       iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -19116,9 +19546,11 @@ module mod_mppparam
       call myunpack_global(cl,vector,matrix)
       return
     end if
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(vector,cl%linear_npoint_sg(myid+1),mpi_logical,  &
                      lvector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                      mpi_logical,iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
@@ -19142,9 +19574,11 @@ module mod_mppparam
     call subgrid_collect(matrix,global_i4subgrid,jci1,jci2,ici1,ici2)
     call mypack_global(cl,global_i4subgrid,i4vector1)
     npt  = cl%linear_npoint_sg(myid+1)
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(i4vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                       mpi_integer4,vector,npt,mpi_integer4,             &
                       iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -19161,9 +19595,11 @@ module mod_mppparam
       call myunpack_global(cl,vector,matrix)
       return
     end if
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(vector,cl%linear_npoint_sg(myid+1),mpi_integer4,  &
                      i4vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                      mpi_integer4,iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
@@ -19187,9 +19623,11 @@ module mod_mppparam
     call subgrid_collect(matrix,global_r8subgrid,jci1,jci2,ici1,ici2)
     call mypack_global(cl,global_r8subgrid,r8vector1)
     npt  = cl%linear_npoint_sg(myid+1)
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(r8vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                       mpi_real8,vector,npt,mpi_real8,                   &
                       iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -19213,9 +19651,11 @@ module mod_mppparam
     call mypack_global(cl,global_r4subgrid,r4vector1)
     npt  = cl%linear_npoint_sg(myid+1)
     !$acc host_data use_device(r4vector1,vector)
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(r4vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                       mpi_real4,vector,npt,mpi_real4,                   &
                       iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -19242,9 +19682,11 @@ module mod_mppparam
     call mypack_global(cl,global_r4subgrid,r8vector1)
     npt  = cl%linear_npoint_sg(myid+1)
     !$acc host_data use_device(r8vector1,vector)
+    comm_t0 = mpi_wtime()
     call mpi_scatterv(r8vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                       mpi_real8,vector,npt,mpi_real8,                   &
                       iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -19267,9 +19709,11 @@ module mod_mppparam
       return
     end if
     !@acc call nvtxStartRange("mpi_gatherv")
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(vector,cl%linear_npoint_sg(myid+1),mpi_real8,  &
                      r8vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                      mpi_real8,iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !@acc call nvtxEndRange
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -19298,9 +19742,11 @@ module mod_mppparam
     !$acc data create(global_r4subgrid)
     !$acc data create(r4vector1)
     !$acc host_data use_device(vector,r4vector1)
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(vector,cl%linear_npoint_sg(myid+1),mpi_real4,  &
                      r4vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                      mpi_real4,iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -19326,9 +19772,11 @@ module mod_mppparam
     !$acc data create(global_r4subgrid)
     !$acc data create(r8vector1)
     !$acc host_data use_device(vector,r8vector1)
+    comm_t0 = mpi_wtime()
     call mpi_gatherv(vector,cl%linear_npoint_sg(myid+1),mpi_real8,     &
                      r8vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                      mpi_real8,iocpu,cl%linear_communicator,mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
     !$acc end host_data
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
@@ -19358,9 +19806,11 @@ module mod_mppparam
       r8subgrid = matrix(:,jci1:jci2,ici1:ici2,k)
       call subgrid_collect(r8subgrid,global_r8subgrid,jci1,jci2,ici1,ici2)
       call mypack_global(cl,global_r8subgrid,r8vector1)
+      comm_t0 = mpi_wtime()
       call mpi_scatterv(r8vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                         mpi_real8,vector(:,k),npt,mpi_real8,                   &
                         iocpu,cl%linear_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_scatterv error.')
@@ -19391,9 +19841,11 @@ module mod_mppparam
       !$acc data create(r4vector1)
       call mypack_global(cl,global_r4subgrid,r4vector1)
       !$acc host_data use_device(r4vector1,vector)
+      comm_t0 = mpi_wtime()
       call mpi_scatterv(r4vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                         mpi_real4,vector(:,k),npt,mpi_real4,              &
                         iocpu,cl%linear_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
       !$acc end host_data
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
@@ -19427,9 +19879,11 @@ module mod_mppparam
       !$acc data create(r8vector1)
       call mypack_global(cl,global_r4subgrid,r8vector1)
       !$acc host_data use_device(r8vector1,vector)
+      comm_t0 = mpi_wtime()
       call mpi_scatterv(r8vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                         mpi_real8,vector(:,k),npt,mpi_real8,              &
                         iocpu,cl%linear_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
       !$acc end host_data
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
@@ -19454,9 +19908,11 @@ module mod_mppparam
     end if
     npt  = cl%linear_npoint_sg(myid+1)
     do k = 1, nlev
+      comm_t0 = mpi_wtime()
       call mpi_gatherv(vector(:,k),npt,mpi_real8,                        &
                        r8vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                        mpi_real8,iocpu,cl%linear_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
         call fatal(__FILE__,__LINE__,'mpi_gatherv error.')
@@ -19488,9 +19944,11 @@ module mod_mppparam
     do k = 1, nlev
       !$acc data create(r4vector1)
       !$acc host_data use_device(vector,r4vector1)
+      comm_t0 = mpi_wtime()
       call mpi_gatherv(vector(:,k),npt,mpi_real4,                        &
                        r4vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                        mpi_real4,iocpu,cl%linear_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
       !$acc end host_data
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
@@ -19525,9 +19983,11 @@ module mod_mppparam
     do k = 1, nlev
       !$acc data create(r8vector1)
       !$acc host_data use_device(vector,r8vector1)
+      comm_t0 = mpi_wtime()
       call mpi_gatherv(vector(:,k),npt,mpi_real8,                        &
                        r8vector1,cl%linear_npoint_sg,cl%linear_displ_sg, &
                        mpi_real8,iocpu,cl%linear_communicator,mpierr)
+      comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
       !$acc end host_data
 #ifdef DEBUG
       if ( mpierr /= mpi_success ) then
@@ -20207,10 +20667,10 @@ module mod_mppparam
     real(rk8), pointer, contiguous, dimension(:,:,:), intent(in) :: matrix
     integer(ik4) :: i, j, n, iv
     do concurrent ( n = 1:nnsg, j = jout1:jout2, i = iout1:iout2 )
-      iv = cl%global_sgmask_id(n,j,i)
-      if ( iv > 0 ) then
-        vector( iv ) = matrix(n,j,i)
-      end if
+          iv = cl%global_sgmask_id(n,j,i)
+          if ( iv > 0 ) then
+            vector( iv ) = matrix(n,j,i)
+          end if
     end do
   end subroutine mypack_global_real8_subgrid
 
@@ -20622,8 +21082,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: j1,j2
     integer(ik4) :: nk
     nk = size(m,2)
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(m,g,nk*(j2-j1+1),mpi_real8,mpi_sum,&
                        cartesian_column_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -20638,8 +21100,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: j1,j2
     integer(ik4) :: nk
     nk = size(m,2)
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(m,g,nk*(j2-j1+1),mpi_real4,mpi_sum,&
                        cartesian_column_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -20654,8 +21118,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: i1,i2
     integer(ik4) :: nk
     nk = size(m,2)
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(m,g,nk*(i2-i1+1),mpi_real8,mpi_sum,&
                        cartesian_row_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -20670,8 +21136,10 @@ module mod_mppparam
     integer(ik4), intent(in) :: i1,i2
     integer(ik4) :: nk
     nk = size(m,2)
+    comm_t0 = mpi_wtime()
     call mpi_allreduce(m,g,nk*(i2-i1+1),mpi_real4,mpi_sum,&
                        cartesian_row_communicator, mpierr)
+    comm_walltime = comm_walltime + (mpi_wtime() - comm_t0)
 #ifdef DEBUG
     if ( mpierr /= mpi_success ) then
       call fatal(__FILE__,__LINE__,'mpi_allreduce error.')
@@ -20680,4 +21148,75 @@ module mod_mppparam
   end subroutine real4_row_reduce
 
 end module mod_mppparam
+
+! Parts of comm_walltime that belong to moving I/O data, main thread only:
+!   gather    : grid_collect/subgrid_collect called from output() (history and
+!               SAV fields gathered on iocpu); gathers elsewhere, such as the
+!               lat/lon fields of the radiation input, are not counted
+!   clm_gather: mpi_gatherv of CLM4.5 history and restart writes
+!   clm_read  : mpi_scatterv/mpi_bcast of CLM4.5 input reads
+! The state is in its own module and is reached through external routines, so
+! that the .mod interfaces of mod_mppparam and mod_clm_nchelper stay the same
+! (changed interfaces make nvfortran crash, see mod_iotimers).
+module mod_commtimers
+
+  use mod_intkinds
+  use mod_realkinds
+
+  implicit none
+
+  public
+
+  real(rk8), save :: gather_walltime = 0.0_rk8
+  real(rk8), save :: clm_gather_walltime = 0.0_rk8
+  real(rk8), save :: clm_read_walltime = 0.0_rk8
+  integer(ik8), save :: clm_comm_t0 = 0
+  logical, save :: in_output = .false.
+
+end module mod_commtimers
+
+subroutine regcm_commtimer_set_output(flag)
+  use mod_commtimers
+  implicit none
+  logical, intent(in) :: flag
+  in_output = flag
+end subroutine regcm_commtimer_set_output
+
+subroutine regcm_commtimer_add_gather(dt)
+  use mod_commtimers
+  implicit none
+  real(rk8), intent(in) :: dt
+  if ( in_output ) gather_walltime = gather_walltime + dt
+end subroutine regcm_commtimer_add_gather
+
+subroutine regcm_commtimer_clm_start( )
+  use mod_commtimers
+  implicit none
+  call system_clock(clm_comm_t0)
+end subroutine regcm_commtimer_clm_start
+
+subroutine regcm_commtimer_clm_gather_stop( )
+  use mod_commtimers
+  use mod_mppparam, only : comm_walltime
+  implicit none
+  integer(ik8) :: t1, rate
+  real(rk8) :: dt
+  call system_clock(t1,rate)
+  dt = real(t1-clm_comm_t0,rk8)/real(rate,rk8)
+  clm_gather_walltime = clm_gather_walltime + dt
+  comm_walltime = comm_walltime + dt
+end subroutine regcm_commtimer_clm_gather_stop
+
+subroutine regcm_commtimer_clm_read_stop( )
+  use mod_commtimers
+  use mod_mppparam, only : comm_walltime
+  implicit none
+  integer(ik8) :: t1, rate
+  real(rk8) :: dt
+  call system_clock(t1,rate)
+  dt = real(t1-clm_comm_t0,rk8)/real(rate,rk8)
+  clm_read_walltime = clm_read_walltime + dt
+  comm_walltime = comm_walltime + dt
+end subroutine regcm_commtimer_clm_read_stop
+
 ! vim: tabstop=8 expandtab shiftwidth=2 softtabstop=2
